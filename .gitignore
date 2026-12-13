@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment & secrets
+.env
+.env.*
+kaggle.json
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Dataset Indonesia (CC0 1.0) dan artefak models/ sengaja tetap dilacak Git
+# agar proyek dapat langsung di-deploy ke Streamlit Community Cloud.

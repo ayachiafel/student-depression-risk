@@ -6,3 +6,5 @@ seaborn
 streamlit
 joblib
 jupyter
+kagglehub[pandas-datasets]
+shap

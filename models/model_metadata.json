@@ -1,0 +1,904 @@
+{
+  "model_name": "Gradient Boosting (Tuned)",
+  "best_params": {
+    "classifier__subsample": 0.8,
+    "classifier__n_estimators": 200,
+    "classifier__min_samples_leaf": 20,
+    "classifier__max_features": "sqrt",
+    "classifier__max_depth": 4,
+    "classifier__learning_rate": 0.05
+  },
+  "selected_features": [
+    "jenjang_dan_rumpun_studi",
+    "semester_studi",
+    "indeks_prestasi_kumulatif_ipk",
+    "beban_sks_semester_ini",
+    "golongan_ukt",
+    "pengeluaran_bulanan_total_idr",
+    "aktivitas_pekerjaan_sampingan",
+    "skor_tekanan_finansial",
+    "durasi_layar_harian_jam",
+    "durasi_tidur_harian_jam",
+    "kondisi_tempat_tinggal",
+    "skor_kecemasan_akademik",
+    "skor_tekanan_masa_depan_karir",
+    "skor_kesepian_dan_isolasi_sosial",
+    "frekuensi_keluhan_somatik_mingguan"
+  ],
+  "include_counseling": false,
+  "include_sensitive": true,
+  "include_location_and_pt": false,
+  "excluded_open_decision_features": [
+    "status_perguruan_tinggi",
+    "provinsi_domisili_kampus",
+    "akses_layanan_konseling"
+  ],
+  "ablation_comparison": [
+    {
+      "Model": "Semua 18 fitur kandidat",
+      "Jumlah Fitur": 18,
+      "Macro-F1": 0.9058,
+      "Recall Berat/Kritis": 0.8235,
+      "QWK": 0.9386,
+      "Balanced Acc": 0.9026
+    },
+    {
+      "Model": "Tanpa akses_layanan_konseling (17)",
+      "Jumlah Fitur": 17,
+      "Macro-F1": 0.9063,
+      "Recall Berat/Kritis": 0.8183,
+      "QWK": 0.939,
+      "Balanced Acc": 0.9032
+    },
+    {
+      "Model": "Tanpa konseling, provinsi, & status PT — pertahankan UKT (15)",
+      "Jumlah Fitur": 15,
+      "Macro-F1": 0.9076,
+      "Recall Berat/Kritis": 0.82,
+      "QWK": 0.9399,
+      "Balanced Acc": 0.9032
+    },
+    {
+      "Model": "Tanpa semua fitur sensitif (15)",
+      "Jumlah Fitur": 15,
+      "Macro-F1": 0.838,
+      "Recall Berat/Kritis": 0.7391,
+      "QWK": 0.8985,
+      "Balanced Acc": 0.8342
+    },
+    {
+      "Model": "Tanpa konseling & semua fitur sensitif (14)",
+      "Jumlah Fitur": 14,
+      "Macro-F1": 0.8371,
+      "Recall Berat/Kritis": 0.7374,
+      "QWK": 0.898,
+      "Balanced Acc": 0.834
+    }
+  ],
+  "target_column": "kategori_keparahan_depresi_kecemasan",
+  "target_classes": [
+    "Minimal",
+    "Ringan",
+    "Sedang",
+    "Berat / Kritis"
+  ],
+  "dataset_rows": 10000,
+  "dataset_cols": 29,
+  "dataset_target_distribution": [
+    {
+      "kelas": "Minimal",
+      "jumlah": 969,
+      "persen": 9.69
+    },
+    {
+      "kelas": "Ringan",
+      "jumlah": 2223,
+      "persen": 22.23
+    },
+    {
+      "kelas": "Sedang",
+      "jumlah": 5371,
+      "persen": 53.71
+    },
+    {
+      "kelas": "Berat / Kritis",
+      "jumlah": 1437,
+      "persen": 14.37
+    }
+  ],
+  "screening_option": "A",
+  "default_threshold": 0.4,
+  "threshold_curve_A": [
+    {
+      "option": "A",
+      "threshold": 0.1,
+      "recall": 0.9957,
+      "recall_berat_kritis": 0.9957,
+      "precision": 0.6336,
+      "false_alarm_rate": 0.0966,
+      "flagged_rate": 0.2259,
+      "tp": 1145,
+      "fp": 662,
+      "fn": 5,
+      "tn": 6188
+    },
+    {
+      "option": "A",
+      "threshold": 0.15,
+      "recall": 0.9791,
+      "recall_berat_kritis": 0.9791,
+      "precision": 0.7283,
+      "false_alarm_rate": 0.0613,
+      "flagged_rate": 0.1933,
+      "tp": 1126,
+      "fp": 420,
+      "fn": 24,
+      "tn": 6430
+    },
+    {
+      "option": "A",
+      "threshold": 0.2,
+      "recall": 0.9626,
+      "recall_berat_kritis": 0.9626,
+      "precision": 0.8092,
+      "false_alarm_rate": 0.0381,
+      "flagged_rate": 0.171,
+      "tp": 1107,
+      "fp": 261,
+      "fn": 43,
+      "tn": 6589
+    },
+    {
+      "option": "A",
+      "threshold": 0.25,
+      "recall": 0.94,
+      "recall_berat_kritis": 0.94,
+      "precision": 0.8634,
+      "false_alarm_rate": 0.025,
+      "flagged_rate": 0.1565,
+      "tp": 1081,
+      "fp": 171,
+      "fn": 69,
+      "tn": 6679
+    },
+    {
+      "option": "A",
+      "threshold": 0.3,
+      "recall": 0.9096,
+      "recall_berat_kritis": 0.9096,
+      "precision": 0.8986,
+      "false_alarm_rate": 0.0172,
+      "flagged_rate": 0.1455,
+      "tp": 1046,
+      "fp": 118,
+      "fn": 104,
+      "tn": 6732
+    },
+    {
+      "option": "A",
+      "threshold": 0.35,
+      "recall": 0.8765,
+      "recall_berat_kritis": 0.8765,
+      "precision": 0.9164,
+      "false_alarm_rate": 0.0134,
+      "flagged_rate": 0.1375,
+      "tp": 1008,
+      "fp": 92,
+      "fn": 142,
+      "tn": 6758
+    },
+    {
+      "option": "A",
+      "threshold": 0.4,
+      "recall": 0.8522,
+      "recall_berat_kritis": 0.8522,
+      "precision": 0.9324,
+      "false_alarm_rate": 0.0104,
+      "flagged_rate": 0.1314,
+      "tp": 980,
+      "fp": 71,
+      "fn": 170,
+      "tn": 6779
+    },
+    {
+      "option": "A",
+      "threshold": 0.45,
+      "recall": 0.8226,
+      "recall_berat_kritis": 0.8226,
+      "precision": 0.9413,
+      "false_alarm_rate": 0.0086,
+      "flagged_rate": 0.1256,
+      "tp": 946,
+      "fp": 59,
+      "fn": 204,
+      "tn": 6791
+    },
+    {
+      "option": "A",
+      "threshold": 0.5,
+      "recall": 0.7948,
+      "recall_berat_kritis": 0.7948,
+      "precision": 0.9472,
+      "false_alarm_rate": 0.0074,
+      "flagged_rate": 0.1206,
+      "tp": 914,
+      "fp": 51,
+      "fn": 236,
+      "tn": 6799
+    },
+    {
+      "option": "A",
+      "threshold": 0.55,
+      "recall": 0.7687,
+      "recall_berat_kritis": 0.7687,
+      "precision": 0.9505,
+      "false_alarm_rate": 0.0067,
+      "flagged_rate": 0.1163,
+      "tp": 884,
+      "fp": 46,
+      "fn": 266,
+      "tn": 6804
+    },
+    {
+      "option": "A",
+      "threshold": 0.6,
+      "recall": 0.7383,
+      "recall_berat_kritis": 0.7383,
+      "precision": 0.9604,
+      "false_alarm_rate": 0.0051,
+      "flagged_rate": 0.1105,
+      "tp": 849,
+      "fp": 35,
+      "fn": 301,
+      "tn": 6815
+    },
+    {
+      "option": "A",
+      "threshold": 0.65,
+      "recall": 0.713,
+      "recall_berat_kritis": 0.713,
+      "precision": 0.9704,
+      "false_alarm_rate": 0.0036,
+      "flagged_rate": 0.1056,
+      "tp": 820,
+      "fp": 25,
+      "fn": 330,
+      "tn": 6825
+    },
+    {
+      "option": "A",
+      "threshold": 0.7,
+      "recall": 0.6861,
+      "recall_berat_kritis": 0.6861,
+      "precision": 0.9801,
+      "false_alarm_rate": 0.0023,
+      "flagged_rate": 0.1006,
+      "tp": 789,
+      "fp": 16,
+      "fn": 361,
+      "tn": 6834
+    },
+    {
+      "option": "A",
+      "threshold": 0.75,
+      "recall": 0.6539,
+      "recall_berat_kritis": 0.6539,
+      "precision": 0.9856,
+      "false_alarm_rate": 0.0016,
+      "flagged_rate": 0.0954,
+      "tp": 752,
+      "fp": 11,
+      "fn": 398,
+      "tn": 6839
+    },
+    {
+      "option": "A",
+      "threshold": 0.8,
+      "recall": 0.6052,
+      "recall_berat_kritis": 0.6052,
+      "precision": 0.9915,
+      "false_alarm_rate": 0.0009,
+      "flagged_rate": 0.0877,
+      "tp": 696,
+      "fp": 6,
+      "fn": 454,
+      "tn": 6844
+    },
+    {
+      "option": "A",
+      "threshold": 0.85,
+      "recall": 0.5635,
+      "recall_berat_kritis": 0.5635,
+      "precision": 0.9985,
+      "false_alarm_rate": 0.0001,
+      "flagged_rate": 0.0811,
+      "tp": 648,
+      "fp": 1,
+      "fn": 502,
+      "tn": 6849
+    },
+    {
+      "option": "A",
+      "threshold": 0.9,
+      "recall": 0.4861,
+      "recall_berat_kritis": 0.4861,
+      "precision": 1.0,
+      "false_alarm_rate": 0.0,
+      "flagged_rate": 0.0699,
+      "tp": 559,
+      "fp": 0,
+      "fn": 591,
+      "tn": 6850
+    }
+  ],
+  "threshold_curve_B": [
+    {
+      "option": "B",
+      "threshold": 0.1,
+      "recall": 1.0,
+      "recall_berat_kritis": 1.0,
+      "precision": 0.8251,
+      "false_alarm_rate": 0.4524,
+      "flagged_rate": 0.8253,
+      "tp": 5447,
+      "fp": 1155,
+      "fn": 0,
+      "tn": 1398
+    },
+    {
+      "option": "B",
+      "threshold": 0.15,
+      "recall": 0.9998,
+      "recall_berat_kritis": 1.0,
+      "precision": 0.8722,
+      "false_alarm_rate": 0.3126,
+      "flagged_rate": 0.7805,
+      "tp": 5446,
+      "fp": 798,
+      "fn": 1,
+      "tn": 1755
+    },
+    {
+      "option": "B",
+      "threshold": 0.2,
+      "recall": 0.9983,
+      "recall_berat_kritis": 1.0,
+      "precision": 0.9065,
+      "false_alarm_rate": 0.2197,
+      "flagged_rate": 0.7499,
+      "tp": 5438,
+      "fp": 561,
+      "fn": 9,
+      "tn": 1992
+    },
+    {
+      "option": "B",
+      "threshold": 0.25,
+      "recall": 0.9952,
+      "recall_berat_kritis": 1.0,
+      "precision": 0.9302,
+      "false_alarm_rate": 0.1594,
+      "flagged_rate": 0.7285,
+      "tp": 5421,
+      "fp": 407,
+      "fn": 26,
+      "tn": 2146
+    },
+    {
+      "option": "B",
+      "threshold": 0.3,
+      "recall": 0.9916,
+      "recall_berat_kritis": 1.0,
+      "precision": 0.9484,
+      "false_alarm_rate": 0.1152,
+      "flagged_rate": 0.7119,
+      "tp": 5401,
+      "fp": 294,
+      "fn": 46,
+      "tn": 2259
+    },
+    {
+      "option": "B",
+      "threshold": 0.35,
+      "recall": 0.9848,
+      "recall_berat_kritis": 1.0,
+      "precision": 0.9616,
+      "false_alarm_rate": 0.0838,
+      "flagged_rate": 0.6973,
+      "tp": 5364,
+      "fp": 214,
+      "fn": 83,
+      "tn": 2339
+    },
+    {
+      "option": "B",
+      "threshold": 0.4,
+      "recall": 0.9793,
+      "recall_berat_kritis": 1.0,
+      "precision": 0.9753,
+      "false_alarm_rate": 0.0529,
+      "flagged_rate": 0.6836,
+      "tp": 5334,
+      "fp": 135,
+      "fn": 113,
+      "tn": 2418
+    },
+    {
+      "option": "B",
+      "threshold": 0.45,
+      "recall": 0.9695,
+      "recall_berat_kritis": 0.9991,
+      "precision": 0.9843,
+      "false_alarm_rate": 0.0329,
+      "flagged_rate": 0.6706,
+      "tp": 5281,
+      "fp": 84,
+      "fn": 166,
+      "tn": 2469
+    },
+    {
+      "option": "B",
+      "threshold": 0.5,
+      "recall": 0.9618,
+      "recall_berat_kritis": 0.9983,
+      "precision": 0.9896,
+      "false_alarm_rate": 0.0215,
+      "flagged_rate": 0.6617,
+      "tp": 5239,
+      "fp": 55,
+      "fn": 208,
+      "tn": 2498
+    },
+    {
+      "option": "B",
+      "threshold": 0.55,
+      "recall": 0.9532,
+      "recall_berat_kritis": 0.9983,
+      "precision": 0.9933,
+      "false_alarm_rate": 0.0137,
+      "flagged_rate": 0.6534,
+      "tp": 5192,
+      "fp": 35,
+      "fn": 255,
+      "tn": 2518
+    },
+    {
+      "option": "B",
+      "threshold": 0.6,
+      "recall": 0.9469,
+      "recall_berat_kritis": 0.9983,
+      "precision": 0.9967,
+      "false_alarm_rate": 0.0067,
+      "flagged_rate": 0.6469,
+      "tp": 5158,
+      "fp": 17,
+      "fn": 289,
+      "tn": 2536
+    },
+    {
+      "option": "B",
+      "threshold": 0.65,
+      "recall": 0.9379,
+      "recall_berat_kritis": 0.9974,
+      "precision": 0.9982,
+      "false_alarm_rate": 0.0035,
+      "flagged_rate": 0.6398,
+      "tp": 5109,
+      "fp": 9,
+      "fn": 338,
+      "tn": 2544
+    },
+    {
+      "option": "B",
+      "threshold": 0.7,
+      "recall": 0.9308,
+      "recall_berat_kritis": 0.9957,
+      "precision": 0.9992,
+      "false_alarm_rate": 0.0016,
+      "flagged_rate": 0.6342,
+      "tp": 5070,
+      "fp": 4,
+      "fn": 377,
+      "tn": 2549
+    },
+    {
+      "option": "B",
+      "threshold": 0.75,
+      "recall": 0.9234,
+      "recall_berat_kritis": 0.9957,
+      "precision": 1.0,
+      "false_alarm_rate": 0.0,
+      "flagged_rate": 0.6288,
+      "tp": 5030,
+      "fp": 0,
+      "fn": 417,
+      "tn": 2553
+    },
+    {
+      "option": "B",
+      "threshold": 0.8,
+      "recall": 0.9137,
+      "recall_berat_kritis": 0.9904,
+      "precision": 1.0,
+      "false_alarm_rate": 0.0,
+      "flagged_rate": 0.6221,
+      "tp": 4977,
+      "fp": 0,
+      "fn": 470,
+      "tn": 2553
+    },
+    {
+      "option": "B",
+      "threshold": 0.85,
+      "recall": 0.9005,
+      "recall_berat_kritis": 0.9878,
+      "precision": 1.0,
+      "false_alarm_rate": 0.0,
+      "flagged_rate": 0.6131,
+      "tp": 4905,
+      "fp": 0,
+      "fn": 542,
+      "tn": 2553
+    },
+    {
+      "option": "B",
+      "threshold": 0.9,
+      "recall": 0.8704,
+      "recall_berat_kritis": 0.9783,
+      "precision": 1.0,
+      "false_alarm_rate": 0.0,
+      "flagged_rate": 0.5926,
+      "tp": 4741,
+      "fp": 0,
+      "fn": 706,
+      "tn": 2553
+    }
+  ],
+  "cv_comparison": [
+    {
+      "Model": "Gradient Boosting",
+      "Macro-F1": 0.9058,
+      "Macro-F1 (std)": 0.0052,
+      "Recall Berat/Kritis": 0.8235,
+      "QWK": 0.9386,
+      "Balanced Acc": 0.9026
+    },
+    {
+      "Model": "Gradient Boosting (Balanced SW)",
+      "Macro-F1": 0.8859,
+      "Macro-F1 (std)": 0.0067,
+      "Recall Berat/Kritis": 0.9252,
+      "QWK": 0.9227,
+      "Balanced Acc": 0.919
+    },
+    {
+      "Model": "Random Forest (Balanced)",
+      "Macro-F1": 0.8804,
+      "Macro-F1 (std)": 0.0062,
+      "Recall Berat/Kritis": 0.8357,
+      "QWK": 0.9208,
+      "Balanced Acc": 0.8894
+    },
+    {
+      "Model": "Random Forest",
+      "Macro-F1": 0.851,
+      "Macro-F1 (std)": 0.0064,
+      "Recall Berat/Kritis": 0.6583,
+      "QWK": 0.9068,
+      "Balanced Acc": 0.8197
+    },
+    {
+      "Model": "Decision Tree",
+      "Macro-F1": 0.8253,
+      "Macro-F1 (std)": 0.0053,
+      "Recall Berat/Kritis": 0.7939,
+      "QWK": 0.8859,
+      "Balanced Acc": 0.8266
+    },
+    {
+      "Model": "Logistic Regression (Baseline)",
+      "Macro-F1": 0.8241,
+      "Macro-F1 (std)": 0.0068,
+      "Recall Berat/Kritis": 0.8765,
+      "QWK": 0.8644,
+      "Balanced Acc": 0.8155
+    },
+    {
+      "Model": "Logistic Regression (Balanced)",
+      "Macro-F1": 0.8218,
+      "Macro-F1 (std)": 0.0095,
+      "Recall Berat/Kritis": 0.9522,
+      "QWK": 0.8565,
+      "Balanced Acc": 0.8602
+    },
+    {
+      "Model": "Decision Tree (Balanced)",
+      "Macro-F1": 0.8206,
+      "Macro-F1 (std)": 0.0177,
+      "Recall Berat/Kritis": 0.7904,
+      "QWK": 0.8847,
+      "Balanced Acc": 0.8195
+    }
+  ],
+  "tuned_comparison": [
+    {
+      "Model": "Gradient Boosting (Tuned)",
+      "Macro-F1": 0.8996,
+      "Recall Berat/Kritis": 0.7974,
+      "QWK": 0.9335,
+      "Balanced Acc": 0.8916
+    },
+    {
+      "Model": "Random Forest (Tuned)",
+      "Macro-F1": 0.8955,
+      "Recall Berat/Kritis": 0.8035,
+      "QWK": 0.934,
+      "Balanced Acc": 0.8921
+    },
+    {
+      "Model": "Logistic Regression (Tuned)",
+      "Macro-F1": 0.8275,
+      "Recall Berat/Kritis": 0.9539,
+      "QWK": 0.8582,
+      "Balanced Acc": 0.8677
+    }
+  ],
+  "test_metrics": {
+    "macro_f1": 0.9116,
+    "recall_berat_kritis": 0.8362,
+    "qwk": 0.9422,
+    "balanced_accuracy": 0.9081,
+    "recall_Minimal": 0.9124,
+    "recall_Ringan": 0.9461,
+    "recall_Sedang": 0.9376,
+    "recall_Berat / Kritis": 0.8362
+  },
+  "test_threshold_eval": {
+    "option": "A",
+    "threshold": 0.4,
+    "recall": 0.878,
+    "recall_berat_kritis": 0.878,
+    "precision": 0.9333,
+    "false_alarm_rate": 0.0105,
+    "flagged_rate": 0.135,
+    "tp": 252,
+    "fp": 18,
+    "fn": 35,
+    "tn": 1695
+  },
+  "confusion_matrix_counts": {
+    "Aktual: Minimal": {
+      "Prediksi: Minimal": 177,
+      "Prediksi: Ringan": 17,
+      "Prediksi: Sedang": 0,
+      "Prediksi: Berat / Kritis": 0
+    },
+    "Aktual: Ringan": {
+      "Prediksi: Minimal": 15,
+      "Prediksi: Ringan": 421,
+      "Prediksi: Sedang": 9,
+      "Prediksi: Berat / Kritis": 0
+    },
+    "Aktual: Sedang": {
+      "Prediksi: Minimal": 0,
+      "Prediksi: Ringan": 53,
+      "Prediksi: Sedang": 1007,
+      "Prediksi: Berat / Kritis": 14
+    },
+    "Aktual: Berat / Kritis": {
+      "Prediksi: Minimal": 0,
+      "Prediksi: Ringan": 0,
+      "Prediksi: Sedang": 47,
+      "Prediksi: Berat / Kritis": 240
+    }
+  },
+  "top_shap_features": {
+    "frekuensi_keluhan_somatik_mingguan": 0.0938,
+    "durasi_tidur_harian_jam": 0.0398,
+    "golongan_ukt_UKT Golongan 7-8 (> Rp 9jt)": 0.0311,
+    "skor_kesepian_dan_isolasi_sosial": 0.0304,
+    "skor_tekanan_masa_depan_karir": 0.0229,
+    "skor_kecemasan_akademik": 0.0222,
+    "skor_tekanan_finansial": 0.0193,
+    "beban_sks_semester_ini": 0.0167,
+    "golongan_ukt_Penerima Beasiswa KIP-Kuliah / Penuh": 0.0153,
+    "golongan_ukt_UKT Golongan 5-6 (Rp 5jt - 8jt)": 0.0128,
+    "semester_studi": 0.0078,
+    "golongan_ukt_UKT Golongan 3-4 (Rp 2jt - 4jt)": 0.0068,
+    "golongan_ukt_UKT Golongan 1-2 (Rp 500rb - 1jt)": 0.0038,
+    "indeks_prestasi_kumulatif_ipk": 0.003,
+    "durasi_layar_harian_jam": 0.0028
+  },
+  "bias_summary": {
+    "golongan_ukt": [
+      {
+        "Grup": "UKT Golongan 7-8 (> Rp 9jt)",
+        "n": 275,
+        "Macro-F1": 0.8506,
+        "Recall Berat/Kritis": 0.8171,
+        "Flagged (%)": 25.8
+      },
+      {
+        "Grup": "UKT Golongan 5-6 (Rp 5jt - 8jt)",
+        "n": 491,
+        "Macro-F1": 0.8934,
+        "Recall Berat/Kritis": 0.8261,
+        "Flagged (%)": 22.2
+      },
+      {
+        "Grup": "UKT Golongan 3-4 (Rp 2jt - 4jt)",
+        "n": 687,
+        "Macro-F1": 0.9005,
+        "Recall Berat/Kritis": 0.8333,
+        "Flagged (%)": 8.0
+      },
+      {
+        "Grup": "Penerima Beasiswa KIP-Kuliah / Penuh",
+        "n": 319,
+        "Macro-F1": 0.941,
+        "Recall Berat/Kritis": 0.9091,
+        "Flagged (%)": 8.2
+      },
+      {
+        "Grup": "UKT Golongan 1-2 (Rp 500rb - 1jt)",
+        "n": 228,
+        "Macro-F1": 0.9532,
+        "Recall Berat/Kritis": 1.0,
+        "Flagged (%)": 3.9
+      }
+    ],
+    "status_perguruan_tinggi": [
+      {
+        "Grup": "Perguruan Tinggi Keagamaan",
+        "n": 103,
+        "Macro-F1": 0.8487,
+        "Recall Berat/Kritis": 0.6364,
+        "Flagged (%)": 16.5
+      },
+      {
+        "Grup": "PTN Badan Hukum (PTN-BH)",
+        "n": 738,
+        "Macro-F1": 0.9215,
+        "Recall Berat/Kritis": 0.809,
+        "Flagged (%)": 11.4
+      },
+      {
+        "Grup": "Politeknik Negeri / Vokasi",
+        "n": 186,
+        "Macro-F1": 0.8739,
+        "Recall Berat/Kritis": 0.8286,
+        "Flagged (%)": 16.7
+      },
+      {
+        "Grup": "PTS Akreditasi Unggul",
+        "n": 390,
+        "Macro-F1": 0.929,
+        "Recall Berat/Kritis": 0.8462,
+        "Flagged (%)": 12.6
+      },
+      {
+        "Grup": "PTN BLU / Satker",
+        "n": 583,
+        "Macro-F1": 0.9074,
+        "Recall Berat/Kritis": 0.9101,
+        "Flagged (%)": 15.3
+      }
+    ]
+  },
+  "feature_reference": {
+    "jenjang_dan_rumpun_studi": {
+      "type": "categorical",
+      "options": [
+        "Ekonomi & Bisnis",
+        "Hukum",
+        "Ilmu Komputer & IT",
+        "Ilmu Sosial & Politik",
+        "Kedokteran & Kesehatan",
+        "MIPA & Sains Murni",
+        "Pendidikan & Keguruan",
+        "Sastra & Seni Desain",
+        "Teknik & Rekayasa"
+      ],
+      "mode": "Teknik & Rekayasa"
+    },
+    "semester_studi": {
+      "type": "numeric",
+      "min": 1.0,
+      "max": 13.0,
+      "median": 6.0
+    },
+    "indeks_prestasi_kumulatif_ipk": {
+      "type": "numeric",
+      "min": 1.8,
+      "max": 4.0,
+      "median": 3.25
+    },
+    "beban_sks_semester_ini": {
+      "type": "numeric",
+      "min": 6.0,
+      "max": 24.0,
+      "median": 19.0
+    },
+    "golongan_ukt": {
+      "type": "categorical",
+      "options": [
+        "Penerima Beasiswa KIP-Kuliah / Penuh",
+        "UKT Golongan 1-2 (Rp 500rb - 1jt)",
+        "UKT Golongan 3-4 (Rp 2jt - 4jt)",
+        "UKT Golongan 5-6 (Rp 5jt - 8jt)",
+        "UKT Golongan 7-8 (> Rp 9jt)"
+      ],
+      "mode": "UKT Golongan 3-4 (Rp 2jt - 4jt)"
+    },
+    "pengeluaran_bulanan_total_idr": {
+      "type": "numeric",
+      "min": 800000.0,
+      "max": 7500000.0,
+      "median": 3500000.0
+    },
+    "aktivitas_pekerjaan_sampingan": {
+      "type": "categorical",
+      "options": [
+        "Freelance / Desain / Coding",
+        "Kerja Part-Time F&B / Ritel",
+        "Ojek Online / Kurir Logistik",
+        "Tidak Bekerja / Fokus Kuliah",
+        "Usaha Online / Jualan Medsos"
+      ],
+      "mode": "Tidak Bekerja / Fokus Kuliah"
+    },
+    "skor_tekanan_finansial": {
+      "type": "numeric",
+      "min": 1.0,
+      "max": 5.0,
+      "median": 3.0
+    },
+    "durasi_layar_harian_jam": {
+      "type": "numeric",
+      "min": 3.0,
+      "max": 16.0,
+      "median": 8.5
+    },
+    "durasi_tidur_harian_jam": {
+      "type": "numeric",
+      "min": 2.5,
+      "max": 9.5,
+      "median": 6.0
+    },
+    "kondisi_tempat_tinggal": {
+      "type": "categorical",
+      "options": [
+        "Asrama Mahasiswa",
+        "Kontrakan Bersama Teman",
+        "Kost Sendiri",
+        "Rumah Saudara/Kerabat",
+        "Tinggal Bersama Orang Tua"
+      ],
+      "mode": "Kost Sendiri"
+    },
+    "skor_kecemasan_akademik": {
+      "type": "numeric",
+      "min": 1.0,
+      "max": 5.0,
+      "median": 3.0
+    },
+    "skor_tekanan_masa_depan_karir": {
+      "type": "numeric",
+      "min": 1.0,
+      "max": 5.0,
+      "median": 4.0
+    },
+    "skor_kesepian_dan_isolasi_sosial": {
+      "type": "numeric",
+      "min": 1.0,
+      "max": 5.0,
+      "median": 3.0
+    },
+    "frekuensi_keluhan_somatik_mingguan": {
+      "type": "numeric",
+      "min": 0.0,
+      "max": 7.0,
+      "median": 2.0
+    }
+  }
+}

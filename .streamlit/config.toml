@@ -1,0 +1,16 @@
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "viewer"
+showErrorDetails = false
+
+[server]
+headless = true
+
+[theme]
+primaryColor = "#163826"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F6F3"
+textColor = "#16241B"
+font = "sans serif"
