@@ -1,22 +1,30 @@
-"""Aplikasi Web Streamlit — Sistem Skrining Tingkat Distres Mahasiswa.
+"""Aplikasi Web Streamlit: Sistem Skrining Tingkat Distres Mahasiswa.
 
 Dirancang ringkas dan ramah bagi dosen wali / konselor:
 - 3 menu jelas: Skrining Individu, Skrining Massal, dan Panduan & Kamus (dengan pencarian).
 - Tingkat Kepekaan Skrining dapat dipilih langsung oleh dosen (Sangat Peka / Seimbang / Selektif).
-- Skrining Individu: 7 pertanyaan pilihan kata sehari-hari + bagian data tambahan opsional.
-- Skrining Massal: mendukung Template Lengkap (15 kolom, tiap mahasiswa punya IPK/SKS/Semester
-  masing-masing) maupun Template Ringkas (7 kolom utama saja; kolom opsional terisi rata-rata).
-- Disclaimer jelas di atas, tanpa kolom nama/NIM, tanpa penyimpanan data, dan tanpa tombol Deploy.
+- Skrining Individu: 7 pertanyaan kondisi psikososial/gaya hidup + 8 data akademik & gaya hidup wajib diisi.
+- Skrining Massal: template CSV dilengkapi kolom `nama` untuk identifikasi di tabel hasil
+  (tetap tidak dimasukkan ke model dan tidak disimpan), serta pewarnaan kategori (Merah/Oranye/Kuning/Hijau).
+- Disclaimer jelas di atas, tanpa penyimpanan data, dan tanpa tombol Deploy.
 """
 
 from __future__ import annotations
 
 import html
+import io
 import json
+import re
 import sys
+import textwrap
+from datetime import datetime
 from pathlib import Path
 
 import joblib
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -42,9 +50,16 @@ CORAL_RISK = "#D64545"
 
 CLASS_COLORS = {
     "Minimal": "#1E7F5C",
-    "Ringan": "#4DA37A",
-    "Sedang": "#D9822B",
-    "Berat / Kritis": "#D64545",
+    "Ringan": "#EAB308",
+    "Sedang": "#F97316",
+    "Berat / Kritis": "#DC2626",
+}
+
+ROW_STYLE_MAP: dict[str, tuple[str, str]] = {
+    "Berat / Kritis": ("#FEE2E2", "#991B1B"),  # Merah
+    "Sedang": ("#FFEDD5", "#9A3412"),          # Oranye
+    "Ringan": ("#FEF9C3", "#854D0E"),          # Kuning
+    "Minimal": ("#ECFDF5", "#065F46"),         # Hijau lembut
 }
 
 NAV_PAGES: list[str] = [
@@ -67,21 +82,21 @@ CORE_FEATURES: tuple[str, ...] = (
 # Pilihan Tingkat Kepekaan yang dapat langsung dipilih dosen
 SENSITIVITY_PRESETS: list[dict[str, object]] = [
     {
-        "label": "Sangat Peka (Batas 25%) — Tangkap lebih banyak mahasiswa berisiko",
+        "label": "Sangat Peka (Batas 25%): Tangkap lebih banyak mahasiswa berisiko",
         "short": "Sangat Peka (25%)",
         "threshold": 0.25,
         "option": "A",
         "desc": "Menangkap hingga ±94% kasus berat. Cocok jika dosen/konselor memiliki waktu untuk memeriksa lebih banyak mahasiswa agar sangat sedikit yang terlewat.",
     },
     {
-        "label": "Seimbang / Disarankan (Batas 40%) — Pengaturan bawaan terbaik",
+        "label": "Seimbang / Disarankan (Batas 40%): Pengaturan bawaan terbaik",
         "short": "Seimbang (40%)",
         "threshold": 0.40,
         "option": "A",
         "desc": "Pilihan paling seimbang (menangkap 87,8% kasus berat di data uji dengan alarm palsu sangat rendah 1,05%). Cocok untuk penggunaan sehari-hari.",
     },
     {
-        "label": "Selektif (Batas 60%) — Fokus pada kasus paling berat saja",
+        "label": "Selektif (Batas 60%): Fokus pada kasus paling berat saja",
         "short": "Selektif (60%)",
         "threshold": 0.60,
         "option": "A",
@@ -139,7 +154,7 @@ LONELINESS_CHOICES: list[tuple[str, int]] = [
 SCREEN_CHOICES: list[tuple[str, float]] = [
     ("Ringan (kurang dari 6 jam/hari)", 5.0),
     ("Wajar (sekitar 6–8 jam/hari)", 7.5),
-    ("Cukup tinggi (sekitar 8–10 jam/hari — rata-rata mahasiswa)", 8.5),
+    ("Cukup tinggi (sekitar 8–10 jam/hari, rata-rata mahasiswa)", 8.5),
     ("Sangat tinggi (lebih dari 10 jam/hari)", 11.5),
 ]
 
@@ -178,12 +193,13 @@ FEATURE_LABELS: dict[str, str] = {
 }
 
 PII_WARNING_COLUMNS = frozenset(
-    {"nama", "name", "full_name", "nama_lengkap", "nim", "nrp", "npm", "email", "no_hp", "telepon"}
+    {"nim", "nrp", "npm", "email", "no_hp", "telepon"}
 )
+NAME_COLUMN_CANDIDATES = ("nama", "nama_lengkap", "name", "full_name")
 
 CATEGORY_GUIDANCE: dict[str, dict[str, object]] = {
     "Minimal": {
-        "headline": "Kondisi Relatif Stabil — Pemantauan Rutin",
+        "headline": "Kondisi Relatif Stabil (Pemantauan Rutin)",
         "tone": "ok",
         "summary": "Mahasiswa tidak menunjukkan tanda tekanan berat saat ini. Fokus utama adalah menjaga kebiasaan sehat dan komunikasi terbuka.",
         "actions": [
@@ -193,7 +209,7 @@ CATEGORY_GUIDANCE: dict[str, dict[str, object]] = {
         ],
     },
     "Ringan": {
-        "headline": "Tekanan Ringan — Pendampingan Preventif",
+        "headline": "Tekanan Ringan (Pendampingan Preventif)",
         "tone": "ok",
         "summary": "Mahasiswa mulai merasakan tekanan wajar dalam perkuliahan atau kehidupan sehari-hari. Perhatian ringan sejak dini membantu mencegah beban menumpuk.",
         "actions": [
@@ -204,7 +220,7 @@ CATEGORY_GUIDANCE: dict[str, dict[str, object]] = {
         ],
     },
     "Sedang": {
-        "headline": "Tekanan Menengah — Perlu Pendampingan Terarah",
+        "headline": "Tekanan Menengah (Perlu Pendampingan Terarah)",
         "tone": "warn",
         "summary": "Mahasiswa mengalami beban distres yang cukup terasa dan berpotensi mengganggu fokus kuliah maupun kesehatan bila dibiarkan.",
         "actions": [
@@ -215,7 +231,7 @@ CATEGORY_GUIDANCE: dict[str, dict[str, object]] = {
         ],
     },
     "Berat / Kritis": {
-        "headline": "Prioritas Perhatian Segera — Arahkan ke Dukungan Profesional",
+        "headline": "Prioritas Perhatian Segera (Arahkan ke Dukungan Profesional)",
         "tone": "danger",
         "summary": "Profil menunjukkan indikasi tekanan sangat tinggi. Mahasiswa sebaiknya segera mendapat perhatian empatik dan dukungan tenaga profesional.",
         "actions": [
@@ -257,7 +273,7 @@ GUIDE_ENTRIES: list[dict[str, str]] = [
         "judul": "Apa perbedaan Status 'Perlu Prioritas Perhatian' dan 'Pemantauan Rutin'?",
         "kata_kunci": "status tindak lanjut prioritas perhatian pemantauan rutin rekomendasi",
         "isi": (
-            "'Perlu Prioritas Perhatian' muncul bila skor risiko mahasiswa melewati Batas Kepekaan yang Anda pilih — "
+            "'Perlu Prioritas Perhatian' muncul bila skor risiko mahasiswa melewati Batas Kepekaan yang Anda pilih, "
             "artinya mahasiswa sebaiknya didahulukan untuk diajak bicara dan ditawarkan rujukan konseling. "
             "'Pemantauan Rutin' berarti skor masih di bawah batas prioritas sehingga cukup dipantau berkala saat perwalian."
         ),
@@ -288,22 +304,22 @@ GUIDE_ENTRIES: list[dict[str, str]] = [
         "judul": "Mengapa di Individu ada isian IPK/SKS, bagaimana dengan Skrining Massal?",
         "kata_kunci": "ipk sks semester individu massal beda tiap anak template 7 kolom 15 kolom excel csv",
         "isi": (
-            "Di Skrining Massal (Excel/CSV), setiap baris mewakili 1 mahasiswa — jadi Anda BISA mengisi IPK, Semester, "
+            "Di Skrining Massal (Excel/CSV), setiap baris mewakili 1 mahasiswa, jadi Anda BISA mengisi IPK, Semester, "
             "dan SKS yang berbeda-beda untuk tiap mahasiswa dengan memakai 'Template Lengkap (15 Kolom)'. "
             "Namun jika Anda belum mengumpulkan data IPK/SKS dan hanya punya 7 jawaban utama angket, Anda tetap bisa "
-            "memakai 'Template Ringkas (7 Kolom)' — kolom tambahan yang tidak ada akan otomatis diisi nilai rata-rata mahasiswa."
+            "memakai 'Template Ringkas (7 Kolom)', lalu kolom tambahan yang tidak ada akan otomatis diisi nilai rata-rata mahasiswa."
         ),
     },
     {
         "kategori": "Cara Pakai & Excel",
         "judul": "Bagaimana cara menyiapkan file Excel untuk Skrining Massal?",
-        "kata_kunci": "excel csv upload unggah cara pakai template langkah format",
+        "kata_kunci": "excel csv upload unggah cara pakai template langkah format nama warna",
         "isi": (
-            "1) Klik tombol Unduh Template (15 Kolom atau 7 Kolom) di menu Skrining Massal. "
+            "1) Klik tombol Unduh Template (Lengkap atau Ringkas) di menu Skrining Massal. "
             "2) Buka file tersebut di Microsoft Excel atau Google Sheets. "
-            "3) Isi data tiap mahasiswa pada baris baru tanpa mengubah judul kolom dan tanpa memasukkan Nama/NIM. "
+            "3) Isi kolom 'nama' dan data tiap mahasiswa pada baris baru tanpa mengubah judul kolom (hindari memasukkan NIM/email/no HP). "
             "4) Simpan dengan format CSV (Comma delimited / *.csv), lalu unggah kembali di aplikasi. "
-            "Hasil daftar prioritas beserta kolom 'Saran Tindakan' bisa langsung Anda unduh kembali untuk dibuka di Excel."
+            "Hasil daftar prioritas langsung diberi warna (Merah = Berat/Kritis, Oranye = Sedang, Kuning = Ringan) beserta kolom 'Saran Tindakan' yang dapat diunduh ke Excel."
         ),
     },
     {
@@ -311,21 +327,21 @@ GUIDE_ENTRIES: list[dict[str, str]] = [
         "judul": "Penjelasan 7 Pertanyaan Utama (Keluhan Fisik, Tidur, UKT, Keuangan, Kuliah, Karier, Kesepian)",
         "kata_kunci": "keluhan fisik somatik tidur begadang ukt keuangan finansial cemas kuliah tugas karier masa depan kesepian",
         "isi": (
-            "Ketujuh pertanyaan utama ini adalah faktor yang paling kuat memengaruhi hasil skrining: "
+            "Ketujuh pertanyaan bagian pertama adalah faktor yang paling kuat memengaruhi hasil skrining: "
             "(1) Keluhan fisik akibat stres (pusing, maag, tegang, sulit tenang, mudah lelah), "
-            "(2) Kebiasaan tidur sehari-hari (cukup teratur vs sering begadang — cukup pilih gambaran umum, tidak perlu hitung jam persis), "
+            "(2) Kebiasaan tidur sehari-hari (cukup teratur vs sering begadang, cukup pilih gambaran umum tanpa perlu hitung jam persis), "
             "(3) Kategori UKT/Beasiswa, (4) Beban biaya hidup/keuangan, (5) Kecemasan soal kuliah/tugas/nilai, "
             "(6) Kekhawatiran soal kelulusan & karier, dan (7) Rasa kesepian atau kurang teman cerita."
         ),
     },
     {
         "kategori": "Penjelasan Pertanyaan",
-        "judul": "Penjelasan 8 Data Tambahan Opsional (IPK, SKS, Semester, Layar HP, Pengeluaran, dll.)",
-        "kata_kunci": "opsional tambahan ipk sks semester layar hp laptop pengeluaran rumpun jurusan kerja sampingan tempat tinggal kos",
+        "judul": "Penjelasan 8 Data Akademik & Gaya Hidup Mahasiswa (IPK, SKS, Semester, Layar HP, Pengeluaran, dll.)",
+        "kata_kunci": "wajib tambahan ipk sks semester layar hp laptop pengeluaran rumpun jurusan kerja sampingan tempat tinggal kos",
         "isi": (
-            "Delapan data tambahan (Semester, Jumlah SKS, IPK, Kebiasaan pakai HP/laptop, Pengeluaran bulanan, "
-            "Rumpun studi, Kerja sampingan, dan Tempat tinggal) bersifat pelengkap. Jika diisi sesuai kondisi mahasiswa, "
-            "estimasi menjadi lebih detail; jika tidak diketahui, boleh dibiarkan karena otomatis memakai nilai rata-rata mahasiswa."
+            "Delapan data akademik dan gaya hidup (Semester, Jumlah SKS, IPK, Kebiasaan pakai HP/laptop, Pengeluaran bulanan, "
+            "Rumpun studi, Kerja sampingan, dan Tempat tinggal) wajib diisi pada Skrining Individu agar estimasi mencerminkan "
+            "profil mahasiswa secara utuh. Pada Skrining Massal, kolom-kolom tersebut tersedia pada Template Lengkap."
         ),
     },
     {
@@ -333,22 +349,21 @@ GUIDE_ENTRIES: list[dict[str, str]] = [
         "judul": "Apakah data mahasiswa aman dan disimpan oleh aplikasi?",
         "kata_kunci": "privasi aman simpan data nama nim rahasia pii hapus etika",
         "isi": (
-            "Aplikasi ini TIDAK meminta nama, NIM, email, atau nomor HP, dan TIDAK menyimpan data apa pun ke server "
-            "maupun database. Seluruh isian hanya diproses sementara di memori lalu hilang saat halaman ditutup. "
-            "Pada Skrining Massal, bila file CSV tidak sengaja mengandung kolom seperti 'nama' atau 'nim', kolom "
-            "tersebut otomatis diabaikan dan tidak muncul pada hasil unduhan."
+            "Aplikasi ini TIDAK menyimpan data apa pun ke server maupun database. Seluruh isian hanya diproses sementara "
+            "di memori lalu hilang saat halaman ditutup. Kolom 'nama' pada Skrining Massal hanya dipakai untuk memudahkan "
+            "dosen mengenali mahasiswa di tabel hasil (tidak dimasukkan ke perhitungan model), sedangkan kolom seperti "
+            "'nim', 'email', atau 'no_hp' otomatis diabaikan demi menjaga privasi."
         ),
     },
     {
         "kategori": "Etika & Privasi",
         "judul": "Batas Penggunaan, Asal Data Latih, & Disclaimer Non-Klinis",
-        "kata_kunci": "disclaimer diagnosis klinis psikolog konselor hukum sanksi seleksi dataset ai keterbatasan",
+        "kata_kunci": "disclaimer diagnosis klinis psikolog konselor hukum sanksi seleksi dataset keterbatasan",
         "isi": (
-            "Aplikasi ini adalah prototipe alat bantu skrining awal — BUKAN alat diagnosis medis maupun psikologis. "
-            "Model dilatih dari dataset publik survei mahasiswa Indonesia 2026 (CC0 1.0) yang labelnya merupakan "
-            "anotasi model AI, bukan penilaian psikolog atau kuesioner baku (PHQ-9/DASS-21). Hasil tidak boleh "
-            "dipakai untuk penilaian nilai kuliah, seleksi, atau sanksi akademik. Tindak lanjut nyata harus melibatkan "
-            "konselor kampus atau tenaga kesehatan mental profesional."
+            "Aplikasi ini adalah prototipe alat bantu skrining awal, BUKAN alat diagnosis medis maupun psikologis. "
+            "Model dilatih dari dataset publik survei mahasiswa Indonesia 2026 (CC0 1.0), bukan penilaian psikolog atau "
+            "kuesioner klinis baku (PHQ-9/DASS-21). Hasil tidak boleh dipakai untuk penilaian nilai kuliah, seleksi, "
+            "atau sanksi akademik. Tindak lanjut nyata harus melibatkan konselor kampus atau tenaga kesehatan mental profesional."
         ),
     },
 ]
@@ -358,7 +373,7 @@ def build_specific_tips(inputs: dict[str, object]) -> list[str]:
     tips: list[str] = []
     if int(inputs.get("frekuensi_keluhan_somatik_mingguan", 0)) >= 4:
         tips.append(
-            "<strong>Keluhan fisik sering muncul:</strong> Pusing, maag, tegang, atau cepat lelah yang berulang sering berkaitan dengan kelelahan mental — anjurkan pemeriksaan ke klinik kampus/Puskesmas sekaligus memperbanyak istirahat."
+            "<strong>Keluhan fisik sering muncul:</strong> Pusing, maag, tegang, atau cepat lelah yang berulang sering berkaitan dengan kelelahan mental, sehingga dianjurkan pemeriksaan ke klinik kampus/Puskesmas sekaligus memperbanyak istirahat."
         )
     if float(inputs.get("durasi_tidur_harian_jam", 7.0)) <= 5.5:
         tips.append(
@@ -395,6 +410,393 @@ def short_batch_recommendation(pred_label: str, flagged: bool) -> str:
     if pred_label == "Ringan":
         return "Obrolan ringan manajemen beban tugas saat perwalian & pantau 1 bulan"
     return "Pemantauan rutin saat perwalian semester berikutnya"
+
+
+STUDENT_FACTOR_TIPS: dict[str, tuple[str, str]] = {
+    "frekuensi_keluhan_somatik_mingguan": (
+        "Keluhan Fisik Akibat Stres",
+        "Tubuh Anda sedang memberi tanda kelelahan (seperti pusing, maag, tegang, atau mudah lelah). Ambil jeda istirahat teratur di sela kuliah, makan tepat waktu, coba latihan napas lambat 5 menit, dan periksakan diri ke klinik kampus atau Puskesmas bila keluhan sering berulang.",
+    ),
+    "durasi_tidur_harian_jam": (
+        "Pola Tidur Harian",
+        "Kurang tidur sangat memengaruhi suasana hati dan daya tahan stres. Coba jadwalkan jam tidur lebih konsisten (target 7 hingga 8 jam), jauhkan HP minimal 30 menit sebelum tidur, dan cicil tugas lebih awal agar tidak sering begadang.",
+    ),
+    "skor_kecemasan_akademik": (
+        "Kecemasan Kuliah & Tugas",
+        "Pecah tugas besar atau target kuliah menjadi langkah harian kecil yang realistis (misalnya 1 sampai 2 jam fokus lalu istirahat). Jangan ragu berdiskusi dengan dosen wali, dosen pengampu, atau teman sekelas saat menemui kendala.",
+    ),
+    "skor_tekanan_masa_depan_karir": (
+        "Kekhawatiran Masa Depan & Karier",
+        "Fokuskan energi pada satu langkah kecil yang bisa dikendalikan bulan ini, seperti merapikan CV, mengikuti satu pelatihan relevan, atau berkonsultasi dengan pusat karier kampus dan alumni, daripada memikirkan semua ketidakpastian sekaligus.",
+    ),
+    "skor_kesepian_dan_isolasi_sosial": (
+        "Rasa Kesepian & Dukungan Sosial",
+        "Anda tidak harus menanggung semuanya sendirian. Mulailah berbagi cerita dengan satu orang yang dipercaya (keluarga, teman dekat, atau konselor sebaya di kampus) dan luangkan waktu untuk aktivitas ringan bersama lingkungan yang nyaman.",
+    ),
+    "skor_tekanan_finansial": (
+        "Beban Biaya & Keuangan",
+        "Susun catatan kebutuhan prioritas bulanan dan jangan ragu menanyakan informasi keringanan atau cicilan UKT, peluang beasiswa, maupun bantuan dana kemahasiswaan yang tersedia di kampus.",
+    ),
+    "golongan_ukt": (
+        "Beban Biaya Kuliah (UKT)",
+        "Jika beban biaya kuliah terasa memberatkan, cari informasi resmi mengenai opsi peninjauan golongan UKT, cicilan pembayaran, atau program beasiswa melalui bagian kemahasiswaan atau dosen wali.",
+    ),
+    "pengeluaran_bulanan_total_idr": (
+        "Pengelolaan Pengeluaran Bulanan",
+        "Buat anggaran sederhana untuk kebutuhan pokok bulanan dan pisahkan dana darurat secukupnya agar tekanan biaya harian lebih terkendali.",
+    ),
+    "beban_sks_semester_ini": (
+        "Beban SKS & Jadwal Kuliah",
+        "Susun jadwal mingguan yang memberi ruang istirahat di antara jadwal kuliah padat, dan evaluasi jumlah SKS bersama dosen wali pada semester berikutnya agar tetap seimbang.",
+    ),
+    "semester_studi": (
+        "Tekanan Tahap Semester Studi",
+        "Tahap studi tertentu (terutama semester akhir) memang kerap terasa lebih berat. Buat rencana target mingguan bersama dosen pembimbing agar progres tetap berjalan tanpa memforsir diri.",
+    ),
+    "indeks_prestasi_kumulatif_ipk": (
+        "Target & Capaian Akademik (IPK)",
+        "Evaluasi cara belajar dan cari bantuan tutor sebaya atau diskusi dengan dosen untuk mata kuliah yang dirasa sulit; ingat bahwa nilai dapat diperbaiki bertahap sambil tetap menjaga kesehatan mental.",
+    ),
+    "durasi_layar_harian_jam": (
+        "Kebiasaan Layar HP / Laptop",
+        "Berikan jeda istirahat mata dan pikiran setiap 50 hingga 60 menit menatap layar, serta kurangi menggulir media sosial pada malam hari agar pikiran lebih tenang.",
+    ),
+    "aktivitas_pekerjaan_sampingan": (
+        "Keseimbangan Kuliah & Kerja Sampingan",
+        "Tinjau ulang pembagian jam kerja sampingan dan kuliah agar masih tersedia waktu istirahat yang memadai setiap pekan.",
+    ),
+    "kondisi_tempat_tinggal": (
+        "Kenyamanan Lingkungan Tempat Tinggal",
+        "Ciptakan sudut istirahat yang tenang dan rapi di tempat tinggal, serta tetap jaga komunikasi rutin dengan keluarga atau teman dekat agar merasa terhubung.",
+    ),
+    "jenjang_dan_rumpun_studi": (
+        "Tuntutan Bidang Studi",
+        "Manfaatkan kelompok belajar atau forum mahasiswa di rumpun studi Anda agar beban tugas dan praktikum terasa lebih ringan karena dijalani bersama.",
+    ),
+}
+
+
+def resolve_base_feature(raw_name: str, selected_features: list[str]) -> str:
+    """Kembalikan nama kolom fitur asli dari nama fitur hasil OneHotEncoder."""
+    if raw_name in selected_features:
+        return raw_name
+    for base_col in sorted(selected_features, key=len, reverse=True):
+        if raw_name.startswith(f"{base_col}_"):
+            return base_col
+    return raw_name
+
+
+def build_student_self_care_tips(
+    shap_items: list[tuple[str, str, float]],
+) -> list[tuple[str, str]]:
+    """Bangun saran mandiri untuk mahasiswa berdasarkan faktor berwarna merah (SHAP > 0)."""
+    red_items = sorted(
+        [(lbl, base, val) for lbl, base, val in shap_items if val > 0.002],
+        key=lambda x: x[2],
+        reverse=True,
+    )
+    tips: list[tuple[str, str]] = []
+    seen_bases: set[str] = set()
+    financial_seen = False
+
+    for _lbl, base, _val in red_items:
+        if base in seen_bases:
+            continue
+        if base in ("skor_tekanan_finansial", "golongan_ukt", "pengeluaran_bulanan_total_idr"):
+            if financial_seen:
+                continue
+            financial_seen = True
+        seen_bases.add(base)
+        if base in STUDENT_FACTOR_TIPS:
+            tips.append(STUDENT_FACTOR_TIPS[base])
+        if len(tips) >= 4:
+            break
+    return tips
+
+
+def compute_local_shap_items(
+    model,
+    X_one: pd.DataFrame,
+    selected_features: list[str],
+    shap_bg: np.ndarray | None,
+    top_n: int = 6,
+) -> list[tuple[str, str, float]]:
+    """Hitung top-N kontribusi SHAP lokal: [(label_baca, kolom_asli, nilai_shap), ...]."""
+    try:
+        preprocessor = model.named_steps["preprocessor"]
+        clf = model.named_steps["classifier"]
+        X_trans = np.asarray(preprocessor.transform(X_one), dtype=float)
+        feat_names = list(preprocessor.get_feature_names_out())
+        bg = shap_bg if shap_bg is not None else X_trans
+
+        shap_vals = compute_severe_shap(clf, bg, X_trans)[0]
+        rows = [
+            (
+                format_transformed_feature_name(raw, selected_features),
+                resolve_base_feature(raw, selected_features),
+                float(val),
+            )
+            for raw, val in zip(feat_names, shap_vals)
+        ]
+        rows.sort(key=lambda r: abs(r[2]), reverse=True)
+        return rows[:top_n]
+    except Exception:
+        return []
+
+
+def _shorten_label(label: str, max_len: int = 24) -> str:
+    cleaned = label.replace("Kategori UKT / Beasiswa: ", "").replace(" (di atas Rp 9jt)", "")
+    return cleaned if len(cleaned) <= max_len else cleaned[: max_len - 1].rstrip() + "…"
+
+
+def _draw_pdf_charts(
+    fig: plt.Figure,
+    ax_canvas,
+    proba_row: np.ndarray,
+    shap_items: list[tuple[str, str, float]],
+) -> None:
+    """Gambar 2 grafik berdampingan pada PDF: Peluang 4 Tingkat & Diagram Faktor SHAP."""
+    ax_canvas.text(0.055, 0.708, "Rincian Peluang 4 Tingkat Distres", color=FOREST, fontsize=9.8, fontweight="bold")
+    ax_prob = fig.add_axes([0.165, 0.545, 0.225, 0.145])
+    probs_pct = [float(p * 100) for p in proba_row]
+    bar_colors = [CLASS_COLORS.get(c, FOREST) for c in TARGET_CLASSES]
+    y_pos = np.arange(len(TARGET_CLASSES))[::-1]
+    ax_prob.barh(y_pos, probs_pct, color=bar_colors, height=0.58)
+    ax_prob.set_yticks(y_pos)
+    ax_prob.set_yticklabels(TARGET_CLASSES, fontsize=7.6, fontweight="bold", color="#16241B")
+    ax_prob.set_xlim(0, 134)
+    ax_prob.set_xticks([0, 50, 100])
+    ax_prob.set_xlabel("Peluang (%)", fontsize=7.4, color="#4E5E55")
+    ax_prob.tick_params(axis="x", labelsize=7.4)
+    _style_ax(ax_prob)
+    for yp, val in zip(y_pos, probs_pct):
+        ax_prob.text(val + 3.0, yp, f"{val:.1f}%", va="center", fontsize=7.4, fontweight="bold", color="#16241B")
+
+    ax_canvas.text(0.50, 0.708, "Hal yang Paling Memengaruhi Hasil Ini", color=FOREST, fontsize=9.8, fontweight="bold")
+    if shap_items:
+        ordered = sorted(shap_items, key=lambda r: r[2])
+        labels_s = [_shorten_label(r[0], 23) for r in ordered]
+        vals_s = [r[2] for r in ordered]
+        colors_s = [CORAL_RISK if v > 0 else TEAL_OK for v in vals_s]
+
+        ax_shap = fig.add_axes([0.705, 0.545, 0.245, 0.145])
+        y_s = np.arange(len(ordered))
+        ax_shap.barh(y_s, vals_s, color=colors_s, height=0.58)
+        ax_shap.axvline(0, color=FOREST, lw=0.9)
+        ax_shap.set_yticks(y_s)
+        ax_shap.set_yticklabels(labels_s, fontsize=7.1, color="#16241B")
+        ax_shap.set_xlabel("Merah: naikkan risiko | Hijau: turunkan", fontsize=6.9, color="#4E5E55")
+        ax_shap.tick_params(axis="x", labelsize=7.0)
+        _style_ax(ax_shap)
+    else:
+        ax_canvas.text(0.50, 0.62, "Grafik faktor pengaruh belum tersedia.", color="#596960", fontsize=8.5)
+
+
+def build_counselor_pdf(
+    student_name: str,
+    pred_label: str,
+    status_text: str,
+    risk_score: float,
+    sens_short: str,
+    proba_row: np.ndarray,
+    shap_items: list[tuple[str, str, float]],
+    guide: dict[str, object],
+    specific_tips: list[str],
+) -> bytes:
+    """Bangun laporan PDF A4 (1 halaman) versi Dosen / Konselor."""
+    fig = plt.figure(figsize=(8.27, 11.69), dpi=150)
+    fig.patch.set_facecolor("#FFFFFF")
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.axis("off")
+
+    # Header bar
+    ax.add_patch(mpatches.Rectangle((0, 0.905), 1, 0.095, facecolor=FOREST, edgecolor="none"))
+    ax.text(0.055, 0.962, "Laporan Hasil Skrining Awal", color="#FFFFFF", fontsize=14, fontweight="bold", va="center")
+    timestamp_str = datetime.now().strftime("%d-%m-%Y %H:%M")
+    display_name = student_name.strip() if student_name.strip() else "-"
+    ax.text(0.055, 0.927, f"Nama Mahasiswa: {display_name}  |  Tanggal cetak: {timestamp_str}", color="#EEF9CC", fontsize=9.5, fontweight="bold", va="center")
+
+    # Disclaimer strip
+    ax.add_patch(mpatches.FancyBboxPatch((0.055, 0.838), 0.89, 0.052, boxstyle="round,pad=0.007", facecolor="#FFFDF7", edgecolor="#E6C98F", linewidth=1))
+    disc_txt = textwrap.fill(
+        "Disclaimer: Ini adalah prototipe alat bantu skrining awal, bukan alat diagnosis medis maupun psikologis. "
+        "Hasil tidak boleh dipakai untuk menilai, menyeleksi, atau menghukum mahasiswa.",
+        width=100,
+    )
+    ax.text(0.07, 0.864, disc_txt, color="#3D3527", fontsize=8.0, va="center")
+
+    # 3 Summary cards
+    cards = [
+        ("PERKIRAAN KATEGORI", pred_label, "#F4F6F3", FOREST),
+        ("STATUS TINDAK LANJUT", status_text, "#FEE2E2" if "Prioritas" in status_text else "#EEF9CC", "#991B1B" if "Prioritas" in status_text else FOREST),
+        ("KEMUNGKINAN RISIKO TINGGI", f"{risk_score * 100:.1f}% ({sens_short})", "#F4F6F3", FOREST),
+    ]
+    for idx, (kicker, val, bg, fg) in enumerate(cards):
+        x0 = 0.055 + idx * 0.305
+        ax.add_patch(mpatches.FancyBboxPatch((x0, 0.742), 0.28, 0.078, boxstyle="round,pad=0.007", facecolor=bg, edgecolor="#D5DDD7", linewidth=0.9))
+        ax.text(x0 + 0.014, 0.802, kicker, color="#596960", fontsize=7.2, fontweight="bold", va="center")
+        ax.text(x0 + 0.014, 0.768, textwrap.fill(val, width=22), color=fg, fontsize=10.0, fontweight="bold", va="center")
+
+    # 2 Side-by-side charts (Peluang + SHAP)
+    _draw_pdf_charts(fig, ax, proba_row, shap_items)
+
+    # Divider line above text section
+    ax.plot([0.055, 0.945], [0.495, 0.495], color="#DDE7DF", lw=1.0)
+
+    # Guidance & Specific Tips for Counselor
+    y_cursor = 0.474
+    ax.text(0.055, y_cursor, "Saran Tindak Lanjut untuk Dosen / Konselor", color=FOREST, fontsize=10.5, fontweight="bold")
+    y_cursor -= 0.021
+    ax.text(0.055, y_cursor, str(guide["headline"]), color="#991B1B" if guide["tone"] == "danger" else TEAL_OK, fontsize=9.0, fontweight="bold")
+    y_cursor -= 0.022
+    for line in textwrap.wrap(str(guide["summary"]), width=98):
+        ax.text(0.055, y_cursor, line, color="#35443B", fontsize=8.2)
+        y_cursor -= 0.017
+
+    y_cursor -= 0.005
+    for idx, act in enumerate(guide["actions"], start=1):  # type: ignore[arg-type]
+        wrapped = textwrap.wrap(f"{idx}. {act}", width=96)
+        for w_i, line in enumerate(wrapped):
+            ax.text(0.07 if w_i == 0 else 0.09, y_cursor, line, color="#16241B", fontsize=8.2)
+            y_cursor -= 0.017
+        y_cursor -= 0.003
+
+    if specific_tips and y_cursor > 0.12:
+        y_cursor -= 0.008
+        ax.text(0.055, y_cursor, "Perhatian Khusus Sesuai Kondisi yang Dipilih:", color=FOREST, fontsize=9.5, fontweight="bold")
+        y_cursor -= 0.020
+        for tip_html in specific_tips:
+            clean_tip = html.unescape(re.sub(r"<[^>]+>", "", tip_html))
+            wrapped = textwrap.wrap(f"- {clean_tip}", width=96)
+            needed_h = len(wrapped) * 0.0165 + 0.004
+            if y_cursor - needed_h < 0.048:
+                break
+            for w_i, line in enumerate(wrapped):
+                ax.text(0.07 if w_i == 0 else 0.088, y_cursor, line, color="#35443B", fontsize=8.0)
+                y_cursor -= 0.0165
+            y_cursor -= 0.003
+
+    ax.text(0.055, 0.024, "Dokumen Versi Dosen / Konselor | Sistem Skrining Distres Mahasiswa (tanpa penyimpanan data).", color="#6B7A71", fontsize=7.6)
+
+    buf = io.BytesIO()
+    fig.savefig(buf, format="pdf")
+    plt.close(fig)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def build_student_pdf(
+    student_name: str,
+    pred_label: str,
+    status_text: str,
+    risk_score: float,
+    proba_row: np.ndarray,
+    shap_items: list[tuple[str, str, float]],
+    student_tips: list[tuple[str, str]],
+) -> bytes:
+    """Bangun laporan PDF A4 (1 halaman) versi Mahasiswa berdasarkan faktor merah di diagram SHAP."""
+    fig = plt.figure(figsize=(8.27, 11.69), dpi=150)
+    fig.patch.set_facecolor("#FFFFFF")
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.axis("off")
+
+    # Header bar
+    ax.add_patch(mpatches.Rectangle((0, 0.905), 1, 0.095, facecolor=FOREST, edgecolor="none"))
+    ax.text(0.055, 0.962, "Ringkasan Skrining & Panduan Diri", color="#FFFFFF", fontsize=14, fontweight="bold", va="center")
+    timestamp_str = datetime.now().strftime("%d-%m-%Y %H:%M")
+    display_name = student_name.strip() if student_name.strip() else "-"
+    ax.text(0.055, 0.927, f"Nama Mahasiswa: {display_name}  |  Tanggal cetak: {timestamp_str}", color="#EEF9CC", fontsize=9.5, fontweight="bold", va="center")
+
+    # Friendly Disclaimer strip
+    ax.add_patch(mpatches.FancyBboxPatch((0.055, 0.838), 0.89, 0.052, boxstyle="round,pad=0.007", facecolor="#FFFDF7", edgecolor="#E6C98F", linewidth=1))
+    disc_txt = textwrap.fill(
+        "Catatan: Hasil ini adalah gambaran skrining awal untuk membantu Anda mengenali hal yang perlu dijaga, "
+        "bukan diagnosis medis atau psikologis. Anda selalu berhak mencari dukungan konselor kampus kapan pun dibutuhkan.",
+        width=100,
+    )
+    ax.text(0.07, 0.864, disc_txt, color="#3D3527", fontsize=8.0, va="center")
+
+    # 3 Student-friendly summary cards
+    student_status = (
+        "Disarankan segera berbincang dengan konselor"
+        if "Prioritas" in status_text or pred_label in ("Berat / Kritis", "Sedang")
+        else "Jaga rutinitas sehat & istirahat cukup"
+    )
+    cards = [
+        ("GAMBARAN KONDISI SAAT INI", pred_label, "#F4F6F3", FOREST),
+        ("LANGKAH UTAMA", student_status, "#FEE2E2" if "Prioritas" in status_text else "#EEF9CC", "#991B1B" if "Prioritas" in status_text else FOREST),
+        ("INDIKATOR PERHATIAN", f"{risk_score * 100:.1f}%", "#F4F6F3", FOREST),
+    ]
+    for idx, (kicker, val, bg, fg) in enumerate(cards):
+        x0 = 0.055 + idx * 0.305
+        ax.add_patch(mpatches.FancyBboxPatch((x0, 0.742), 0.28, 0.078, boxstyle="round,pad=0.007", facecolor=bg, edgecolor="#D5DDD7", linewidth=0.9))
+        ax.text(x0 + 0.014, 0.802, kicker, color="#596960", fontsize=7.2, fontweight="bold", va="center")
+        ax.text(x0 + 0.014, 0.768, textwrap.fill(val, width=23), color=fg, fontsize=9.6, fontweight="bold", va="center")
+
+    # 2 Side-by-side charts (Peluang + SHAP)
+    _draw_pdf_charts(fig, ax, proba_row, shap_items)
+
+    # Divider line
+    ax.plot([0.055, 0.945], [0.495, 0.495], color="#DDE7DF", lw=1.0)
+
+    # Actionable Student Advice driven by RED bars on SHAP chart
+    y_cursor = 0.474
+    ax.text(0.055, y_cursor, "Saran Hal yang Perlu Anda Atasi (Berdasarkan Faktor Merah di Diagram)", color=FOREST, fontsize=10.2, fontweight="bold")
+    y_cursor -= 0.023
+
+    if student_tips:
+        intro_s = (
+            "Pada diagram di atas, batang berwarna merah menunjukkan hal-hal yang paling mendorong naiknya beban distres Anda. "
+            "Berikut langkah praktis yang bisa mulai Anda lakukan secara bertahap:"
+        )
+        for line in textwrap.wrap(intro_s, width=98):
+            ax.text(0.055, y_cursor, line, color="#35443B", fontsize=8.2)
+            y_cursor -= 0.017
+        y_cursor -= 0.006
+
+        min_text_y = 0.128  # Ruang aman di atas kotak dukungan hijau (top = 0.112)
+        for idx, (title_t, body_t) in enumerate(student_tips, start=1):
+            wrapped_body = textwrap.wrap(body_t, width=96)
+            needed_h = 0.018 + len(wrapped_body) * 0.0165 + 0.006
+            if y_cursor - needed_h < min_text_y:
+                break
+            ax.text(0.065, y_cursor, f"{idx}. Fokus pada {title_t}", color="#991B1B", fontsize=8.8, fontweight="bold")
+            y_cursor -= 0.018
+            for line in wrapped_body:
+                ax.text(0.082, y_cursor, line, color="#16241B", fontsize=8.1)
+                y_cursor -= 0.0165
+            y_cursor -= 0.006
+    else:
+        ok_msg = (
+            "Kabar baik! Faktor-faktor utama pada diagram Anda saat ini bersifat melindungi (berwarna hijau). "
+            "Terus pertahankan pola tidur yang cukup, kebiasaan mengatur jadwal tugas dengan baik, olahraga ringan, "
+            "serta komunikasi yang hangat bersama keluarga dan teman dekat."
+        )
+        for line in textwrap.wrap(ok_msg, width=98):
+            ax.text(0.055, y_cursor, line, color="#16241B", fontsize=8.6)
+            y_cursor -= 0.019
+
+    # Supportive counseling box cleanly anchored at bottom
+    box_y = 0.048
+    ax.add_patch(mpatches.FancyBboxPatch((0.055, box_y), 0.89, 0.058, boxstyle="round,pad=0.007", facecolor="#EEF9CC", edgecolor="#B5DF52", linewidth=1))
+    support_txt = textwrap.fill(
+        "Butuh teman cerita yang aman? Anda sangat dianjurkan menghubungi unit layanan konseling kampus, dosen wali, "
+        "psikolog, atau fasilitas kesehatan terdekat. Meminta bantuan adalah langkah bijak untuk merawat diri sendiri.",
+        width=98,
+    )
+    ax.text(0.07, box_y + 0.029, support_txt, color=FOREST, fontsize=8.0, fontweight="bold", va="center")
+
+    ax.text(0.055, 0.022, "Dokumen Versi Mahasiswa | Sistem Skrining Distres Mahasiswa (tanpa penyimpanan data).", color="#6B7A71", fontsize=7.6)
+
+    buf = io.BytesIO()
+    fig.savefig(buf, format="pdf")
+    plt.close(fig)
+    buf.seek(0)
+    return buf.getvalue()
 
 
 def render_html(markup: str) -> None:
@@ -569,6 +971,23 @@ def inject_custom_css() -> None:
         .ms-step-title { font-size: 0.96rem; font-weight: 800; color: #163826; margin-bottom: 5px; }
         .ms-step-desc { font-size: 0.84rem; color: #4D5E54; line-height: 1.5; }
 
+        .ms-section-divider {
+            margin: 18px 0 12px 0;
+            padding-top: 14px;
+            border-top: 1px solid #E2E8E2;
+        }
+        .ms-section-heading {
+            font-size: 1.04rem; font-weight: 800; color: #163826; margin: 0 0 3px 0;
+        }
+        .ms-section-sub { font-size: 0.82rem; color: #5C6B62; margin: 0 0 8px 0; }
+
+        .ms-legend-bar {
+            display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 12px 0;
+        }
+        .ms-legend-pill {
+            font-size: 0.78rem; font-weight: 700; padding: 4px 12px; border-radius: 999px;
+        }
+
         .ms-guide-card {
             background: #FFFFFF; border: 1px solid #E2E8E2;
             border-radius: 15px; padding: 18px 20px; margin-bottom: 12px;
@@ -660,8 +1079,7 @@ def render_top_disclaimer() -> None:
         """
         <div class="ms-disclaimer">
             <strong>Disclaimer:</strong> Aplikasi ini adalah <strong>prototipe alat bantu skrining awal</strong>,
-            <strong>bukan alat diagnosis medis maupun psikologis</strong>. Model dilatih dari dataset publik dengan
-            label anotasi model AI, bukan penilaian psikolog atau kuesioner klinis baku. Hasil <strong>tidak boleh</strong>
+            <strong>bukan alat diagnosis medis maupun psikologis</strong>. Model dilatih dari dataset publik, hasil <strong>tidak boleh</strong>
             dipakai untuk menilai, menyeleksi, atau menghukum mahasiswa, dan data yang dimasukkan tidak disimpan.
         </div>
         """
@@ -758,10 +1176,10 @@ def render_page_skrining_individu(model, metadata: dict, shap_bg: np.ndarray | N
     render_html(
         """
         <div class="ms-intro">
-            <div class="ms-intro-title">Skrining Individu (1 Mahasiswa)</div>
+            <div class="ms-intro-title">Skrining Individu</div>
             <p class="ms-intro-desc">
-                Pilih jawaban yang paling menggambarkan kondisi mahasiswa akhir-akhir ini, lalu klik tombol
-                <strong>Periksa Hasil Skrining</strong> di bagian bawah. Anda tidak perlu memasukkan nama atau NIM.
+                Lengkapi seluruh isian di bawah ini sesuai kondisi mahasiswa, lalu klik tombol
+                <strong>Periksa Hasil Skrining</strong>. Seluruh data hanya diproses sementara dan tidak disimpan.
             </p>
         </div>
         """
@@ -769,9 +1187,28 @@ def render_page_skrining_individu(model, metadata: dict, shap_bg: np.ndarray | N
 
     option, threshold, sens_short = render_sensitivity_selector()
 
-    input_values: dict[str, object] = dict(defaults)
+    input_values: dict[str, object] = {}
 
     with st.form("form_skrining_individu"):
+        render_html(
+            """
+            <div class="ms-section-heading">Identitas Cetak Laporan</div>
+            <div class="ms-section-sub">Nama mahasiswa hanya ditampilkan pada hasil dan laporan PDF yang dicetak (tidak masuk ke perhitungan model dan tidak disimpan).</div>
+            """
+        )
+        student_name = st.text_input(
+            "Nama Mahasiswa *",
+            placeholder="Contoh: Budi Santoso",
+            key="individu_student_name",
+        )
+        render_html(
+            """
+            <div class="ms-section-divider">
+                <div class="ms-section-heading">Bagian 1: Kondisi Keseharian &amp; Psikososial</div>
+                <div class="ms-section-sub">Pilih gambaran yang paling sesuai dengan kondisi mahasiswa akhir-akhir ini.</div>
+            </div>
+            """
+        )
         col_l, col_r = st.columns(2, gap="large")
 
         with col_l:
@@ -872,82 +1309,107 @@ def render_page_skrining_individu(model, metadata: dict, shap_bg: np.ndarray | N
             )
             input_values["skor_kesepian_dan_isolasi_sosial"] = dict(LONELINESS_CHOICES)[lone_lbl]
 
-        with st.expander(
-            "Data Tambahan Mahasiswa — Tidak Wajib Diisi (sudah otomatis diisi nilai rata-rata)",
-            expanded=False,
-        ):
-            st.caption(
-                "Bagian ini boleh langsung dilewati. Buka hanya jika Anda ingin melengkapi "
-                "informasi semester, jumlah SKS, IPK, kebiasaan layar, atau tempat tinggal."
-            )
-            oc1, oc2 = st.columns(2, gap="medium")
+        render_html(
+            """
+            <div class="ms-section-divider">
+                <div class="ms-section-heading">Bagian 2: Data Akademik &amp; Gaya Hidup Mahasiswa</div>
+                <div class="ms-section-sub">Lengkapi seluruh 8 informasi di bawah ini sesuai kondisi mahasiswa sebelum memeriksa hasil.</div>
+            </div>
+            """
+        )
+        oc1, oc2 = st.columns(2, gap="large")
 
-            with oc1:
-                if "semester_studi" in selected_features:
-                    input_values["semester_studi"] = st.number_input(
-                        "Semester saat ini",
-                        min_value=1,
-                        max_value=14,
-                        value=int(defaults.get("semester_studi", 6)),
-                        step=1,
-                    )
-                if "beban_sks_semester_ini" in selected_features:
-                    input_values["beban_sks_semester_ini"] = st.number_input(
-                        "Jumlah SKS yang diambil semester ini",
-                        min_value=1,
-                        max_value=24,
-                        value=int(defaults.get("beban_sks_semester_ini", 19)),
-                        step=1,
-                    )
-                if "indeks_prestasi_kumulatif_ipk" in selected_features:
-                    input_values["indeks_prestasi_kumulatif_ipk"] = st.number_input(
-                        "IPK terakhir (skala 0,00 – 4,00)",
-                        min_value=0.0,
-                        max_value=4.0,
-                        value=float(defaults.get("indeks_prestasi_kumulatif_ipk", 3.25)),
-                        step=0.05,
-                        format="%.2f",
-                    )
-                if "durasi_layar_harian_jam" in selected_features:
-                    scr_lbl = st.selectbox(
-                        "Kebiasaan menggunakan HP / laptop setiap hari",
-                        options=[lbl for lbl, _ in SCREEN_CHOICES],
-                        index=2,
-                    )
-                    input_values["durasi_layar_harian_jam"] = dict(SCREEN_CHOICES)[scr_lbl]
+        with oc1:
+            if "semester_studi" in selected_features:
+                _q_label(8, "Semester saat ini *", "Isi angka semester yang sedang ditempuh (1 s.d. 14).")
+                input_values["semester_studi"] = st.number_input(
+                    "Semester saat ini",
+                    min_value=1,
+                    max_value=14,
+                    value=None,
+                    step=1,
+                    placeholder="Contoh: 6",
+                    label_visibility="collapsed",
+                )
+            if "beban_sks_semester_ini" in selected_features:
+                _q_label(9, "Jumlah SKS semester ini *", "Isi total SKS yang diambil pada semester berjalan (1 s.d. 24).")
+                input_values["beban_sks_semester_ini"] = st.number_input(
+                    "Jumlah SKS yang diambil semester ini",
+                    min_value=1,
+                    max_value=24,
+                    value=None,
+                    step=1,
+                    placeholder="Contoh: 20",
+                    label_visibility="collapsed",
+                )
+            if "indeks_prestasi_kumulatif_ipk" in selected_features:
+                _q_label(10, "IPK terakhir *", "Masukkan IPK terakhir mahasiswa (skala 0,00 s.d. 4,00).")
+                input_values["indeks_prestasi_kumulatif_ipk"] = st.number_input(
+                    "IPK terakhir (skala 0,00 – 4,00)",
+                    min_value=0.0,
+                    max_value=4.0,
+                    value=None,
+                    step=0.05,
+                    format="%.2f",
+                    placeholder="Contoh: 3.25",
+                    label_visibility="collapsed",
+                )
+            if "durasi_layar_harian_jam" in selected_features:
+                _q_label(11, "Kebiasaan menggunakan HP / laptop setiap hari *", "Pilih perkiraan durasi layar harian mahasiswa.")
+                scr_lbl = st.selectbox(
+                    "Kebiasaan menggunakan HP / laptop setiap hari",
+                    options=[lbl for lbl, _ in SCREEN_CHOICES],
+                    index=None,
+                    placeholder="Pilih kebiasaan layar harian...",
+                    label_visibility="collapsed",
+                )
+                input_values["durasi_layar_harian_jam"] = (
+                    dict(SCREEN_CHOICES)[scr_lbl] if scr_lbl is not None else None
+                )
 
-            with oc2:
-                if "pengeluaran_bulanan_total_idr" in selected_features:
-                    exp_lbl = st.selectbox(
-                        "Perkiraan pengeluaran bulanan mahasiswa",
-                        options=[lbl for lbl, _ in EXPENSE_CHOICES],
-                        index=2,
-                    )
-                    input_values["pengeluaran_bulanan_total_idr"] = dict(EXPENSE_CHOICES)[exp_lbl]
-                if "jenjang_dan_rumpun_studi" in selected_features:
-                    opts = feature_ref.get("jenjang_dan_rumpun_studi", {}).get("options", [])
-                    dval = str(defaults.get("jenjang_dan_rumpun_studi", opts[0] if opts else ""))
-                    input_values["jenjang_dan_rumpun_studi"] = st.selectbox(
-                        "Rumpun / bidang studi",
-                        options=opts,
-                        index=opts.index(dval) if dval in opts else 0,
-                    )
-                if "aktivitas_pekerjaan_sampingan" in selected_features:
-                    opts = feature_ref.get("aktivitas_pekerjaan_sampingan", {}).get("options", [])
-                    dval = str(defaults.get("aktivitas_pekerjaan_sampingan", opts[0] if opts else ""))
-                    input_values["aktivitas_pekerjaan_sampingan"] = st.selectbox(
-                        "Aktivitas kerja sampingan",
-                        options=opts,
-                        index=opts.index(dval) if dval in opts else 0,
-                    )
-                if "kondisi_tempat_tinggal" in selected_features:
-                    opts = feature_ref.get("kondisi_tempat_tinggal", {}).get("options", [])
-                    dval = str(defaults.get("kondisi_tempat_tinggal", opts[0] if opts else ""))
-                    input_values["kondisi_tempat_tinggal"] = st.selectbox(
-                        "Tempat tinggal saat kuliah",
-                        options=opts,
-                        index=opts.index(dval) if dval in opts else 0,
-                    )
+        with oc2:
+            if "pengeluaran_bulanan_total_idr" in selected_features:
+                _q_label(12, "Perkiraan pengeluaran bulanan *", "Pilih rentang pengeluaran total mahasiswa per bulan.")
+                exp_lbl = st.selectbox(
+                    "Perkiraan pengeluaran bulanan mahasiswa",
+                    options=[lbl for lbl, _ in EXPENSE_CHOICES],
+                    index=None,
+                    placeholder="Pilih rentang pengeluaran...",
+                    label_visibility="collapsed",
+                )
+                input_values["pengeluaran_bulanan_total_idr"] = (
+                    dict(EXPENSE_CHOICES)[exp_lbl] if exp_lbl is not None else None
+                )
+            if "jenjang_dan_rumpun_studi" in selected_features:
+                _q_label(13, "Rumpun / bidang studi *", "Pilih kelompok jurusan atau rumpun ilmu mahasiswa.")
+                opts = feature_ref.get("jenjang_dan_rumpun_studi", {}).get("options", [])
+                input_values["jenjang_dan_rumpun_studi"] = st.selectbox(
+                    "Rumpun / bidang studi",
+                    options=opts,
+                    index=None,
+                    placeholder="Pilih rumpun studi...",
+                    label_visibility="collapsed",
+                )
+            if "aktivitas_pekerjaan_sampingan" in selected_features:
+                _q_label(14, "Aktivitas kerja sampingan *", "Pilih status pekerjaan sampingan mahasiswa saat ini.")
+                opts = feature_ref.get("aktivitas_pekerjaan_sampingan", {}).get("options", [])
+                input_values["aktivitas_pekerjaan_sampingan"] = st.selectbox(
+                    "Aktivitas kerja sampingan",
+                    options=opts,
+                    index=None,
+                    placeholder="Pilih aktivitas kerja sampingan...",
+                    label_visibility="collapsed",
+                )
+            if "kondisi_tempat_tinggal" in selected_features:
+                _q_label(15, "Tempat tinggal saat kuliah *", "Pilih kondisi tempat tinggal mahasiswa selama kuliah.")
+                opts = feature_ref.get("kondisi_tempat_tinggal", {}).get("options", [])
+                input_values["kondisi_tempat_tinggal"] = st.selectbox(
+                    "Tempat tinggal saat kuliah",
+                    options=opts,
+                    index=None,
+                    placeholder="Pilih tempat tinggal...",
+                    label_visibility="collapsed",
+                )
 
         st.markdown("<div style='height: 8px;'></div>", unsafe_allow_html=True)
         submitted = st.form_submit_button(
@@ -956,15 +1418,56 @@ def render_page_skrining_individu(model, metadata: dict, shap_bg: np.ndarray | N
             width="stretch",
         )
 
-    if not submitted:
+    if submitted:
+        student_name_clean = student_name.strip()
+        missing_required = []
+        if not student_name_clean:
+            missing_required.append("Nama Mahasiswa")
+        missing_required.extend(
+            FEATURE_LABELS.get(col, col)
+            for col in selected_features
+            if input_values.get(col) is None or str(input_values.get(col)).strip() == ""
+        )
+        if missing_required:
+            st.error(
+                "Mohon lengkapi seluruh kolom wajib terlebih dahulu. "
+                f"Kolom yang masih kosong: **{', '.join(missing_required)}**."
+            )
+            return
+
+        X_one = pd.DataFrame([input_values])[selected_features]
+        proba = model.predict_proba(X_one)
+        pred_idx = int(np.argmax(proba[0]))
+        pred_label = INT_TO_TARGET[pred_idx]
+        risk_score = float(compute_screening_probability(proba, option=option)[0])
+        needs_attention = risk_score >= threshold
+        shap_items = compute_local_shap_items(model, X_one, selected_features, shap_bg, top_n=6)
+        st.session_state["last_individu_result"] = {
+            "student_name": student_name_clean,
+            "input_values": dict(input_values),
+            "proba_row": proba[0].copy(),
+            "pred_label": pred_label,
+            "risk_score": risk_score,
+            "needs_attention": needs_attention,
+            "sens_short": sens_short,
+            "shap_items": shap_items,
+        }
+
+    saved_res = st.session_state.get("last_individu_result")
+    if not saved_res:
         return
 
+    student_name_display = str(saved_res.get("student_name", "-"))
+    input_values = saved_res["input_values"]
+    proba_row = saved_res["proba_row"]
+    pred_label = saved_res["pred_label"]
+    risk_score = saved_res["risk_score"]
+    needs_attention = saved_res["needs_attention"]
+    sens_short = saved_res["sens_short"]
     X_one = pd.DataFrame([input_values])[selected_features]
-    proba = model.predict_proba(X_one)
-    pred_idx = int(np.argmax(proba[0]))
-    pred_label = INT_TO_TARGET[pred_idx]
-    risk_score = float(compute_screening_probability(proba, option=option)[0])
-    needs_attention = risk_score >= threshold
+    shap_items = saved_res.get("shap_items")
+    if shap_items is None:
+        shap_items = compute_local_shap_items(model, X_one, selected_features, shap_bg, top_n=6)
 
     status_text = "Perlu Prioritas Perhatian" if needs_attention else "Pemantauan Rutin"
     spotlight_cls = "spotlight-danger" if needs_attention else "spotlight"
@@ -977,7 +1480,7 @@ def render_page_skrining_individu(model, metadata: dict, shap_bg: np.ndarray | N
     render_html(
         f"""
         <div class="ms-dark-section">
-            <div class="ms-dark-title">Hasil Skrining Awal</div>
+            <div class="ms-dark-title">Hasil Skrining Awal: {html.escape(student_name_display)}</div>
             <div class="ms-dark-sub">Ringkasan perkiraan tingkat distres (bukan diagnosis klinis)</div>
             <div class="ms-dark-grid">
                 <div class="ms-res-card">
@@ -1018,7 +1521,7 @@ def render_page_skrining_individu(model, metadata: dict, shap_bg: np.ndarray | N
     render_html(
         f"""
         <div class="ms-advice-card {guide['tone']}">
-            <div class="ms-advice-head">Apa yang Sebaiknya Dilakukan? — {html.escape(str(guide['headline']))}</div>
+            <div class="ms-advice-head">Apa yang Sebaiknya Dilakukan? ({html.escape(str(guide['headline']))})</div>
             <div class="ms-advice-sub">{html.escape(str(guide['summary']))}</div>
             <ol class="ms-advice-list">{actions_html}</ol>
             {tips_block}
@@ -1026,12 +1529,55 @@ def render_page_skrining_individu(model, metadata: dict, shap_bg: np.ndarray | N
         """
     )
 
+    student_tips = build_student_self_care_tips(shap_items)
+    counselor_pdf = build_counselor_pdf(
+        student_name=student_name_display,
+        pred_label=pred_label,
+        status_text=status_text,
+        risk_score=risk_score,
+        sens_short=sens_short,
+        proba_row=proba_row,
+        shap_items=shap_items,
+        guide=guide,
+        specific_tips=specific_tips,
+    )
+    student_pdf = build_student_pdf(
+        student_name=student_name_display,
+        pred_label=pred_label,
+        status_text=status_text,
+        risk_score=risk_score,
+        proba_row=proba_row,
+        shap_items=shap_items,
+        student_tips=student_tips,
+    )
+    safe_slug = re.sub(r"[^a-zA-Z0-9]+", "_", student_name_display.lower()).strip("_")
+    slug_suffix = f"_{safe_slug}" if safe_slug else ""
+
+    btn_c1, btn_c2 = st.columns(2, gap="medium")
+    with btn_c1:
+        st.download_button(
+            label="Unduh PDF untuk Dosen / Konselor  ↓",
+            data=counselor_pdf,
+            file_name=f"hasil_skrining_dosen{slug_suffix}.pdf",
+            mime="application/pdf",
+            type="primary",
+            width="stretch",
+        )
+    with btn_c2:
+        st.download_button(
+            label="Unduh PDF untuk Mahasiswa  ↓",
+            data=student_pdf,
+            file_name=f"hasil_skrining_mahasiswa{slug_suffix}.pdf",
+            mime="application/pdf",
+            width="stretch",
+        )
+
     col_prob, col_reason = st.columns([1.0, 1.2], gap="large")
 
     with col_prob:
         st.subheader("Rincian Peluang 4 Tingkat Distres")
         items_html = []
-        for cls, p in zip(TARGET_CLASSES, proba[0]):
+        for cls, p in zip(TARGET_CLASSES, proba_row):
             pct = float(p * 100)
             bar_w = max(pct, 1.8) if pct > 0 else 0.0
             bar_color = CLASS_COLORS.get(cls, FOREST)
@@ -1051,23 +1597,12 @@ def render_page_skrining_individu(model, metadata: dict, shap_bg: np.ndarray | N
             "Menampilkan faktor yang paling **berkaitan** (bukan penyebab medis) "
             "dengan naiknya (merah) atau turunnya (hijau) perkiraan risiko pada profil ini."
         )
-        try:
-            preprocessor = model.named_steps["preprocessor"]
-            clf = model.named_steps["classifier"]
-            X_trans = np.asarray(preprocessor.transform(X_one), dtype=float)
-            feat_names = list(preprocessor.get_feature_names_out())
-            bg = shap_bg if shap_bg is not None else X_trans
-
-            shap_vals = compute_severe_shap(clf, bg, X_trans)[0]
-            readable_names = [format_transformed_feature_name(f, selected_features) for f in feat_names]
-            shap_series = pd.Series(shap_vals, index=readable_names)
-            top_idx = shap_series.abs().sort_values(ascending=False).head(6).index
-            top_shap = shap_series.loc[top_idx].sort_values()
-
+        if shap_items:
+            ordered = sorted(shap_items, key=lambda r: r[2])
             fig_shap, ax_shap = plt.subplots(figsize=(6.6, 3.4))
             fig_shap.patch.set_facecolor("#FFFFFF")
-            bar_colors = [CORAL_RISK if v > 0 else TEAL_OK for v in top_shap.values]
-            ax_shap.barh(top_shap.index, top_shap.values, color=bar_colors, height=0.58)
+            bar_colors = [CORAL_RISK if r[2] > 0 else TEAL_OK for r in ordered]
+            ax_shap.barh([r[0] for r in ordered], [r[2] for r in ordered], color=bar_colors, height=0.58)
             ax_shap.axvline(0, color=FOREST, lw=1.0)
             _style_ax(ax_shap)
             ax_shap.set_xlabel(
@@ -1078,37 +1613,62 @@ def render_page_skrining_individu(model, metadata: dict, shap_bg: np.ndarray | N
             plt.tight_layout()
             st.pyplot(fig_shap)
             plt.close(fig_shap)
-        except Exception as exc:
-            st.info(f"Penjelasan faktor otomatis belum dapat ditampilkan ({exc}).")
+        else:
+            st.info("Penjelasan faktor otomatis belum dapat ditampilkan.")
+
+    # Ringkasan Saran Mandiri untuk Mahasiswa (berdasarkan faktor merah di diagram)
+    if student_tips:
+        st_items_html = "".join(
+            f"<li><strong>Fokus pada {html.escape(title_t)}:</strong> {html.escape(body_t)}</li>"
+            for title_t, body_t in student_tips
+        )
+        render_html(
+            f"""
+            <div class="ms-advice-card ok" style="margin-top: 14px;">
+                <div class="ms-advice-head">Ringkasan Saran untuk Mahasiswa (Berdasarkan Faktor Merah di Diagram)</div>
+                <div class="ms-advice-sub">Saran mandiri berikut otomatis ikut tercetak pada <strong>PDF untuk Mahasiswa</strong> sesuai faktor yang paling mendorong risiko pada diagram di atas:</div>
+                <ol class="ms-advice-list">{st_items_html}</ol>
+            </div>
+            """
+        )
+
+
+def _style_massal_rows(df: pd.DataFrame):
+    """Warnai baris tabel Skrining Massal: Kritis (Merah), Sedang (Oranye), Ringan (Kuning), Minimal (Hijau)."""
+
+    def highlight_row(row: pd.Series) -> list[str]:
+        cat = str(row.get("Perkiraan Kategori", ""))
+        bg, fg = ROW_STYLE_MAP.get(cat, ("#FFFFFF", "#16241B"))
+        styles: list[str] = []
+        for col_name in row.index:
+            weight = "font-weight: 700;" if col_name in ("Nama", "Perkiraan Kategori", "Status Tindak Lanjut") else ""
+            styles.append(f"background-color: {bg}; color: {fg}; {weight}")
+        return styles
+
+    return df.style.apply(highlight_row, axis=1)
 
 
 def render_page_skrining_massal(model, metadata: dict) -> None:
     render_html(
         """
         <div class="ms-intro">
-            <div class="ms-intro-title">Skrining Massal (Banyak Mahasiswa Sekaligus)</div>
-            <p class="ms-intro-desc">
-                Setiap baris di file Excel/CSV mewakili <strong>1 mahasiswa</strong>, sehingga data seperti
-                <strong>IPK, Semester, dan SKS bisa berbeda-beda untuk tiap anak</strong> (Template Lengkap 15 Kolom).
-                Jika Anda hanya memiliki <strong>7 jawaban utama</strong> tanpa data IPK/SKS, Anda juga bisa memakai
-                <strong>Template Ringkas 7 Kolom</strong> — kolom sisanya otomatis diisi nilai rata-rata.
-            </p>
+            <div class="ms-intro-title">Skrining Massal</div>
         </div>
         <div class="ms-step-grid">
             <div class="ms-step-card">
                 <div class="ms-step-num">Langkah 1</div>
                 <div class="ms-step-title">Pilih &amp; Unduh Template CSV</div>
-                <div class="ms-step-desc">Pilih Template Lengkap (15 kolom, ada IPK/SKS tiap anak) atau Template Ringkas (7 kolom utama saja).</div>
+                <div class="ms-step-desc">Pilih Template Lengkap (kolom nama + 15 fitur) atau Template Ringkas (kolom nama + 7 fitur utama).</div>
             </div>
             <div class="ms-step-card">
                 <div class="ms-step-num">Langkah 2</div>
-                <div class="ms-step-title">Isi di Excel Tanpa Nama / NIM</div>
-                <div class="ms-step-desc">Isi data setiap mahasiswa pada baris terpisah di Excel, lalu simpan kembali dalam format <strong>.csv</strong>.</div>
+                <div class="ms-step-title">Isi Nama &amp; Data di Excel</div>
+                <div class="ms-step-desc">Isi kolom <strong>nama</strong> dan data tiap mahasiswa di baris bawahnya (tanpa NIM/kontak), lalu simpan sebagai <strong>.csv</strong>.</div>
             </div>
             <div class="ms-step-card">
                 <div class="ms-step-num">Langkah 3</div>
-                <div class="ms-step-title">Unggah &amp; Unduh Daftar Prioritas</div>
-                <div class="ms-step-desc">Sistem otomatis mengurutkan mahasiswa yang paling perlu diprioritaskan beserta saran tindakannya.</div>
+                <div class="ms-step-title">Unggah &amp; Lihat Hasil Berwarna</div>
+                <div class="ms-step-desc">Sistem otomatis mengurutkan prioritas, memberi warna tiap tingkat (Merah/Oranye/Kuning), dan menyertakan saran tindakan.</div>
             </div>
         </div>
         """
@@ -1120,28 +1680,37 @@ def render_page_skrining_massal(model, metadata: dict) -> None:
     feature_ref: dict = metadata.get("feature_reference", {})
     defaults = _get_default_values(selected_features, feature_ref)
 
-    full_template_df = pd.DataFrame([defaults])[selected_features]
+    full_row = {"nama": "Contoh Mahasiswa 1", **defaults}
+    full_template_df = pd.DataFrame([full_row])[["nama", *selected_features]]
     core_cols = [c for c in CORE_FEATURES if c in selected_features]
-    simple_template_df = pd.DataFrame([{c: defaults[c] for c in core_cols}])[core_cols]
+    simple_row = {"nama": "Contoh Mahasiswa 1", **{c: defaults[c] for c in core_cols}}
+    simple_template_df = pd.DataFrame([simple_row])[["nama", *core_cols]]
 
     c_dl, c_up = st.columns([1.15, 1.35], gap="large")
     with c_dl:
         st.download_button(
-            label="Unduh Template Lengkap — 15 Kolom (dengan IPK, SKS, dll.)  ↓",
+            label="Unduh Template Lengkap: Nama + 15 Kolom (dengan IPK, SKS, dll.)  ↓",
             data=full_template_df.to_csv(index=False).encode("utf-8"),
             file_name="template_skrining_lengkap_15_kolom.csv",
             mime="text/csv",
             width="stretch",
         )
         st.download_button(
-            label="Unduh Template Ringkas — 7 Kolom Utama Saja  ↓",
+            label="Unduh Template Ringkas: Nama + 7 Kolom Utama Saja  ↓",
             data=simple_template_df.to_csv(index=False).encode("utf-8"),
             file_name="template_skrining_ringkas_7_kolom.csv",
             mime="text/csv",
             width="stretch",
         )
         with st.expander("Lihat panduan isi kolom Excel / CSV"):
-            guide_rows = []
+            guide_rows = [
+                {
+                    "Nama Kolom CSV": "nama",
+                    "Status": "Identitas Tampilan (tidak masuk model)",
+                    "Arti": "Nama Mahasiswa",
+                    "Contoh Isi": "Budi Santoso",
+                }
+            ]
             for col in selected_features:
                 ref = feature_ref.get(col, {})
                 status_col = "Wajib (7 Utama)" if col in CORE_FEATURES else "Opsional (bisa beda tiap anak)"
@@ -1161,7 +1730,7 @@ def render_page_skrining_massal(model, metadata: dict) -> None:
 
     with c_up:
         uploaded = st.file_uploader(
-            "Unggah berkas CSV data mahasiswa (mendukung format 7 kolom maupun 15 kolom, tanpa Nama/NIM)",
+            "Unggah berkas CSV data mahasiswa (mendukung kolom nama + 7 atau 15 fitur)",
             type=["csv"],
         )
 
@@ -1178,11 +1747,11 @@ def render_page_skrining_massal(model, metadata: dict) -> None:
         st.warning("Berkas CSV yang diunggah masih kosong (belum ada baris data).")
         return
 
-    lower_cols = {c.lower().strip() for c in batch_df.columns}
-    detected_pii = sorted(PII_WARNING_COLUMNS.intersection(lower_cols))
+    lower_to_orig = {c.lower().strip(): c for c in batch_df.columns}
+    detected_pii = sorted(PII_WARNING_COLUMNS.intersection(lower_to_orig.keys()))
     if detected_pii:
         st.warning(
-            "Ditemukan kolom identitas pribadi pada file Anda "
+            "Ditemukan kolom kontak/identitas sensitif pada file Anda "
             f"({', '.join(detected_pii)}). Demi privasi mahasiswa, kolom tersebut otomatis "
             "**diabaikan** dan tidak disertakan dalam hasil."
         )
@@ -1195,6 +1764,16 @@ def render_page_skrining_massal(model, metadata: dict) -> None:
             f"Kolom utama yang kurang: {', '.join(missing_core)}"
         )
         return
+
+    # Ambil kolom nama bila tersedia di CSV (hanya untuk tampilan, tidak dimasukkan ke model)
+    name_col = next((lower_to_orig[cand] for cand in NAME_COLUMN_CANDIDATES if cand in lower_to_orig), None)
+    if name_col is not None:
+        raw_names = batch_df[name_col].fillna("").astype(str).str.strip()
+        display_names = [
+            nm if nm else f"Mahasiswa #{idx + 1}" for idx, nm in enumerate(raw_names)
+        ]
+    else:
+        display_names = [f"Mahasiswa #{idx + 1}" for idx in range(len(batch_df))]
 
     # Isi otomatis hanya kolom opsional yang tidak ada di file CSV (mis. saat memakai Template Ringkas 7 Kolom)
     X_batch = pd.DataFrame(index=batch_df.index)
@@ -1222,6 +1801,7 @@ def render_page_skrining_massal(model, metadata: dict) -> None:
     out_df = pd.DataFrame(
         {
             "No. Baris CSV": np.arange(1, len(batch_df) + 1),
+            "Nama": display_names,
             "Status Tindak Lanjut": np.where(flagged, "Perlu Prioritas Perhatian", "Pemantauan Rutin"),
             "Perkiraan Kategori": pred_labels,
             "Skor Risiko (%)": np.round(risk_scores * 100, 1),
@@ -1246,6 +1826,17 @@ def render_page_skrining_massal(model, metadata: dict) -> None:
     )
 
     st.subheader("Daftar Prioritas Hasil Skrining (Urut dari Risiko Tertinggi)")
+    render_html(
+        """
+        <div class="ms-legend-bar">
+            <span class="ms-legend-pill" style="background:#FEE2E2;color:#991B1B;">Merah · Berat / Kritis</span>
+            <span class="ms-legend-pill" style="background:#FFEDD5;color:#9A3412;">Oranye · Sedang</span>
+            <span class="ms-legend-pill" style="background:#FEF9C3;color:#854D0E;">Kuning · Ringan</span>
+            <span class="ms-legend-pill" style="background:#ECFDF5;color:#065F46;">Hijau · Minimal</span>
+        </div>
+        """
+    )
+
     filter_status = st.selectbox(
         "Tampilkan baris berdasarkan status:",
         options=["Semua Mahasiswa", "Hanya Perlu Prioritas Perhatian", "Hanya Pemantauan Rutin"],
@@ -1257,7 +1848,7 @@ def render_page_skrining_massal(model, metadata: dict) -> None:
     elif filter_status == "Hanya Pemantauan Rutin":
         view_df = out_df[out_df["Status Tindak Lanjut"] == "Pemantauan Rutin"]
 
-    st.dataframe(view_df, hide_index=True, width="stretch")
+    st.dataframe(_style_massal_rows(view_df), hide_index=True, width="stretch")
 
     st.download_button(
         label="Unduh Seluruh Hasil & Saran untuk Excel (CSV)  ↓",

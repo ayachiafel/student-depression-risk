@@ -30,8 +30,8 @@ Setelah dijalankan, buka **`http://localhost:8501`** di browser.
 
 Aplikasi dirancang agar mudah dipakai dosen tanpa istilah teknis yang rumit:
 
-1. **Skrining Individu:** Dosen cukup menjawab **7 pertanyaan utama** berupa pilihan kata sehari-hari (keluhan fisik, kebiasaan tidur, UKT, keuangan, kecemasan kuliah, kekhawatiran karier, kesepian). Data tambahan (IPK, SKS, Semester, dll.) bersifat opsional dan otomatis terisi nilai rata-rata jika dikosongkan. Hasil langsung menampilkan kategori, saran tindakan konkret, peluang 4 kelas, dan grafik faktor paling berpengaruh (**SHAP**).
-2. **Skrining Massal (Excel/CSV):** Untuk memeriksa banyak mahasiswa sekaligus. Mendukung **Template Lengkap (15 kolom)** jika tiap mahasiswa punya IPK/SKS/Semester berbeda, atau **Template Ringkas (7 kolom utama)** di mana kolom tambahan otomatis diisi nilai rata-rata. Hasil terurut dari risiko tertinggi dan bisa diunduh kembali untuk Excel.
+1. **Skrining Individu:** Dosen mengisi **7 pertanyaan utama** (pilihan kata sehari-hari) beserta **8 data akademik & gaya hidup wajib** (IPK, SKS, Semester, layar HP, pengeluaran, rumpun studi, kerja sampingan, tempat tinggal). Hasil langsung menampilkan kategori, saran tindakan konkret, peluang 4 kelas, dan grafik faktor paling berpengaruh (**SHAP**).
+2. **Skrining Massal (Excel/CSV):** Untuk memeriksa banyak mahasiswa sekaligus. Kedua template (**Lengkap: nama + 15 fitur** dan **Ringkas: nama + 7 fitur utama**) menyertakan kolom `nama` untuk tampilan hasil (tidak dimasukkan ke model & tidak disimpan). Tabel hasil otomatis diurutkan dari risiko tertinggi, diberi **warna kategori** (**Merah** = Berat/Kritis, **Oranye** = Sedang, **Kuning** = Ringan, **Hijau** = Minimal), dan bisa diunduh ke Excel.
 3. **Panduan & Kamus:** Halaman bantuan dengan **pencarian kata kunci** untuk menjelaskan istilah seperti *Batas Kepekaan*, *Persentase Prioritas*, cara pakai Excel, dan privasi.
 
 Dosen juga dapat memilih **Tingkat Kepekaan** langsung di halaman: **Sangat Peka (25%)**, **Seimbang / Disarankan (40%)**, atau **Selektif (60%)**.
